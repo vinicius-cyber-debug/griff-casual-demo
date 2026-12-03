@@ -14,7 +14,10 @@ export function publicCatalog(state) {
   return {
     products,
     categories: storefrontCategories(products, state.categories),
-    settings: { name: state.settings.name, instagram: state.settings.instagram },
+    settings: {
+      name: state.settings.name, instagram: state.settings.instagram,
+      ...(Object.hasOwn(state.settings,'checkoutWhatsApp') && {checkoutWhatsApp:state.settings.checkoutWhatsApp})
+    },
     promotions: (state.promotions || []).filter(p => p.active).map(p => ({
       id: p.id, name: p.name, productIds: p.productIds, kind: p.kind, value: p.value,
       start: p.start, end: p.end, active: true

@@ -1,5 +1,7 @@
 ﻿import { BusinessError } from './errors.js';
 
+import {normalizeWhatsAppPhone} from './checkout.js';
+
 const hour = 3600000;
 const lifetime = 7 * 24 * hour;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -26,7 +28,9 @@ export function requestIdentity(input) {
   });
   const delivery = input.delivery || '';
   if (!['','pickup','delivery'].includes(delivery)) reject('Escolha uma opção de recebimento válida.');
-  return {key:input.key.toLowerCase(), items, delivery, customerName:textField(input.customerName,80), notes:textField(input.notes,500)};
+  const recipient = input.recipient === undefined ? undefined : normalizeWhatsAppPhone(textField(input.recipient,30));
+  if (recipient === '') reject('Atualize a vitrine para conferir o WhatsApp da loja.',409);
+  return {key:input.key.toLowerCase(), items, delivery, customerName:textField(input.customerName,80), notes:textField(input.notes,500), recipient};
 }
 
 function sameIntent(saved, input) {
@@ -37,7 +41,11 @@ export function openWhatsAppRequests(state, now = Date.now()) {
   return (state.whatsappRequests || []).filter(x => !x.orderId && Date.parse(x.expiresAt) > now);
 }
 export function acceptWhatsAppRequest(state, input, originKey, quoteOrder, now = new Date()) {
+  if (state.settings?.checkoutWhatsApp === '') reject('A loja pausou os pedidos pelo WhatsApp. Atualize a vitrine.',409);
   const intent = requestIdentity(input);
+  if (state.settings?.checkoutWhatsApp && intent.recipient !== normalizeWhatsAppPhone(state.settings.checkoutWhatsApp)) {
+    reject('O WhatsApp da loja mudou. Confira o número atualizado e tente novamente.',409);
+  }
   const at = now.getTime();
   const retained = (state.whatsappRequests || []).filter(x => Date.parse(x.expiresAt) > at);
   const existing = retained.find(x => x.key === intent.key);
@@ -59,7 +67,8 @@ export function acceptWhatsAppRequest(state, input, originKey, quoteOrder, now =
   const reference = 'WA-' + crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
   if (retained.some(x=>x.reference===reference) || state.orders.some(x=>x.whatsappReference===reference)) reject('Tente registrar a solicitação novamente.',409);
   const items = quote.items.map(({productId,variantId,qty,name,color,size,unitPrice}) => ({productId,variantId,qty,name,color,size,unitPrice}));
-  const ticket = {...intent,items,reference,originKey,subtotal:quote.subtotal,createdAt:now.toISOString(),expiresAt:new Date(at+lifetime).toISOString()};
+  const ticket = {key:intent.key,customerName:intent.customerName,notes:intent.notes,delivery:intent.delivery,
+    items,reference,originKey,subtotal:quote.subtotal,createdAt:now.toISOString(),expiresAt:new Date(at+lifetime).toISOString()};
   // Keep recently converted tickets for retry recovery and limiting submissions.
   const keep = retained.filter(x => !x.orderId || Date.parse(x.createdAt)>at-hour);
   return {reference, state:{...state, whatsappRequests:[ticket,...keep]}};

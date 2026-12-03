@@ -4,6 +4,8 @@ import { emptyState, orderQuote } from './domain.js';
 import { acceptWhatsAppRequest, replayWhatsAppConversion } from './whatsapp-requests.js';
 import { createClient } from '@supabase/supabase-js';
 import { storefrontCategories } from './catalog.js';
+import {getCheckoutPhone} from './settings.js';
+import {normalizeWhatsAppPhone} from './checkout.js';
 
 import RecoveryStore from './RecoveryStore.jsx';
 import { invalidPasswordLink, staffAuthError, staffPasswordReturn } from './staffAuth.js';
@@ -25,7 +27,12 @@ function DemoStoreProvider({ children }) {
     const reference = next.whatsappRequests?.find(x => x.key === input.key)?.reference || next.orders.find(o => o.whatsappSubmissionId === input.key)?.whatsappReference;
     return {reference};
   }
-  return <StoreContext.Provider value={{ state: snapshot?.state, version: snapshot?.version, loading: !snapshot && !error, error, busy, user, demo: !serverMode, run, upload, refresh, submitWhatsApp }}>{children}</StoreContext.Provider>;
+  async function currentWhatsAppRecipient() {
+    const latest = serverMode ? await api('state') : await localRead();
+    if (!latest?.state) throw new Error('Não foi possível conferir o WhatsApp da loja. Tente novamente.');
+    return normalizeWhatsAppPhone(getCheckoutPhone(latest.state.settings,runtime.checkoutWhatsApp));
+  }
+  return <StoreContext.Provider value={{ state: snapshot?.state, version: snapshot?.version, loading: !snapshot && !error, error, busy, user, demo: !serverMode, run, upload, refresh, submitWhatsApp, currentWhatsAppRecipient }}>{children}</StoreContext.Provider>;
 }
 export function useStore() { return useContext(StoreContext); }
 
@@ -65,7 +72,11 @@ function PublicCloudStore({ children }) {
     return () => { generation.current++; window.removeEventListener('focus', refresh); };
   }, []);
   const submitWhatsApp = input => cloudAPI('whatsapp-requests', null, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input)});
-  return <StoreContext.Provider value={{ state, loading: !state && !error, error, demo: false, refresh, submitWhatsApp }}>{children}</StoreContext.Provider>;
+  async function currentWhatsAppRecipient() {
+    const catalog = await cloudAPI('catalog',null,{cache:'no-store'});
+    return normalizeWhatsAppPhone(getCheckoutPhone(catalog.settings,runtime.checkoutWhatsApp));
+  }
+  return <StoreContext.Provider value={{ state, loading: !state && !error, error, demo: false, refresh, submitWhatsApp, currentWhatsAppRecipient }}>{children}</StoreContext.Provider>;
 }
 
 function CloudAdminSession({ children }) {

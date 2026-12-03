@@ -2,6 +2,7 @@ import { reviewWhatsAppRequest, replayWhatsAppConversion } from './whatsapp-requ
 import { stockBalances } from './operations.js';
 import { products as referenceProducts } from './shop.js';
 import { BusinessError } from './errors.js';
+import {defaultInstagram, normalizeCheckoutSetting, normalizeInstagramProfile} from './settings.js';
 import { normalizeMeasurements } from './productGuide.js';
 import { financialReport } from './financial.js';
 import { applyShiftCommand, postShiftSale, demoOperator } from './cashShifts.js';
@@ -17,7 +18,7 @@ export function toCents(value) { const text = String(value ?? '').trim().replace
 export const dateLabel = value => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'America/Manaus' }).format(new Date(value.length === 10 ? `${value}T12:00:00Z` : value));
 export const statusLabels = { pending: 'Pendente', preparing: 'Em preparação', shipped: 'Enviado', delivered: 'Entregue', canceled: 'Cancelado', returned: 'Devolvido', paid: 'Pago', refunded: 'Estornado', active: 'Ativo', draft: 'Rascunho', archived: 'Arquivado' };
 export const paymentLabels = { pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', transfer: 'Transferência', other: 'Outro' };
-export function emptyState() { return { schema: 1, promotions: [], suppliers: [], purchases: [], campaigns: [], banners: [], products: [], categories: ['Camisetas', 'Moletons', 'Calças', 'Jaquetas', 'Acessórios'], customers: [], orders: [], coupons: [], expenses: [], media: [], movements: [], activity: [], appliedCommands: [], sequence: 1000, settings: { name: 'Griff Casual', email: '', phone: '', instagram: 'https://www.instagram.com/griff.casual/', address: '', currency: 'BRL', lowStock: 3 } }; }
+export function emptyState() { return { schema: 1, promotions: [], suppliers: [], purchases: [], campaigns: [], banners: [], products: [], categories: ['Camisetas', 'Moletons', 'Calças', 'Jaquetas', 'Acessórios'], customers: [], orders: [], coupons: [], expenses: [], media: [], movements: [], activity: [], appliedCommands: [], sequence: 1000, settings: { name: 'Griff Casual', email: '', phone: '', instagram: defaultInstagram, address: '', currency: 'BRL', lowStock: 3 } }; }
 export function seedProducts() { return referenceProducts.map((p, index) => ({ ...p, sku: `GRF-${String(index + 1).padStart(3, '0')}`, cost: Math.round(p.price * .45), compareAt: 0, status: 'active', category: p.category, images: [`images/${p.image}.jpg`], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), variants: p.sizes.map((size, i) => ({ id: `${p.id}-${i}`, size, color: p.id.includes('white') || p.id === 'cap' ? 'Branco' : p.id === 'hoodie' ? 'Cinza' : p.id === 'cargo' ? 'Cáqui' : p.id === 'jacket' ? 'Oliva' : 'Preto', sku: `GRF-${index + 1}-${i + 1}`, stock: index === 0 && i === 0 ? 2 : 8 + i * 2 })) })); }
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '') && !Number.isNaN(Date.parse(`${value}T12:00:00Z`)) ? value : fail('Informe uma data válida.');
 function imagePath(value, demo) { const image = clean(value, 1800000); if (/^(images\/[a-zA-Z0-9_.-]+\.(jpg|png|webp)|https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/griff-products\/[a-zA-Z0-9-]+\.(jpg|png|webp))$/.test(image) || (demo && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(image))) return image; fail('Imagem inválida. Use o envio de imagens do painel.'); }
@@ -129,7 +130,31 @@ export function applyCommand(previous, command, options = {}) {
     case 'coupons.save': { const code = requireText(data.code, 'o código do cupom', 40).toUpperCase(); if (!/^[A-Z0-9_-]{3,40}$/.test(code)) fail('Use de 3 a 40 letras, números, hífen ou sublinhado no cupom.'); if (state.coupons.some(c => c.id !== data.id && c.code === code)) fail('Este código de cupom já existe.'); if (!['percent', 'fixed'].includes(data.type)) fail('Tipo de cupom inválido.'); const old = state.coupons.find(c => c.id === data.id); const coupon = { id: old?.id || crypto.randomUUID(), code, type: data.type, value: integer(data.value, 'Desconto', 1, data.type === 'percent' ? 100 : 100000000), minimum: integer(data.minimum || 0, 'Compra mínima'), expires: data.expires ? validDate(data.expires) : '', limit: integer(data.limit || 0, 'Limite de uso', 0, 100000), active: !!data.active }; if (old) state.coupons[state.coupons.findIndex(c => c.id === old.id)] = coupon; else state.coupons.unshift(coupon); description = `Salvou o cupom ${code}`; break; }
     case 'expenses.save': { const expense = { id: data.id && state.expenses.some(e => e.id === data.id) ? data.id : crypto.randomUUID(), description: requireText(data.description, 'a descrição da despesa', 160), category: requireText(data.category, 'a categoria da despesa', 60), amount: integer(data.amount, 'Despesa', 1), date: validDate(data.date) }; const index = state.expenses.findIndex(e => e.id === expense.id); if (index < 0) state.expenses.unshift(expense); else state.expenses[index] = expense; description = `Salvou a despesa ${expense.description}`; break; }
     case 'expenses.delete': { state.expenses = state.expenses.filter(e => e.id !== data.id); description = 'Removeu uma despesa'; break; }
-    case 'settings.save': { const lowStock = integer(data.lowStock, 'Alerta de estoque', 0, 1000); const instagram = clean(data.instagram, 200); if (instagram && !/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._/]+$/.test(instagram)) fail('Informe um link válido do Instagram.'); const email = clean(data.email, 180); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('E-mail inválido.'); state.settings = { name: requireText(data.name, 'o nome da loja', 100), email, phone: clean(data.phone, 30), instagram, address: clean(data.address, 500), currency: 'BRL', lowStock }; description = 'Atualizou as configurações da loja'; break; }
+    case 'settings.save': {
+      const settings = state.settings;
+      if (Object.hasOwn(data,'name')) settings.name = requireText(data.name, 'o nome da loja', 100);
+      if (Object.hasOwn(data,'email')) {
+        const email = clean(data.email,180);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('E-mail inválido.');
+        settings.email = email;
+      }
+      if (Object.hasOwn(data,'phone')) settings.phone = clean(data.phone,30);
+      if (Object.hasOwn(data,'address')) settings.address = clean(data.address,500);
+      if (Object.hasOwn(data,'instagram') && data.instagram !== settings.instagram) {
+        const instagram = data.instagram === null ? '' : normalizeInstagramProfile(data.instagram);
+        if (instagram === null) fail('Informe o @usuário ou o link do perfil no Instagram.');
+        // An old empty string selected the original profile. Null records an explicit pause.
+        settings.instagram = instagram || null;
+      }
+      if (Object.hasOwn(data,'checkoutWhatsApp')) {
+        const number = normalizeCheckoutSetting(data.checkoutWhatsApp);
+        if (number === null) fail('Informe o WhatsApp com DDD ou use + e o código do país.');
+        settings.checkoutWhatsApp = number;
+      }
+      if (Object.hasOwn(data,'lowStock')) settings.lowStock = integer(data.lowStock, 'Alerta de estoque', 0, 1000);
+      description = 'Atualizou as configurações da loja';
+      break;
+    }
     case 'media.add': { if (!Array.isArray(data.media) || data.media.length > 5) fail('Envie até 5 imagens por vez.'); for (const item of data.media) { const url = imagePath(item.url, options.demo); if (!state.media.some(m => m.url === url)) state.media.unshift({ id: crypto.randomUUID(), url, name: clean(item.name, 100) || 'Imagem', createdAt: at }); } description = 'Adicionou imagens à biblioteca'; break; }
     case 'catalog.seed': { if (state.products.length) fail('O catálogo de exemplo só pode ser importado quando não há produtos.'); state.products = seedProducts(); description = 'Importou o catálogo ilustrativo'; break; }
     default: {description = applyCommerceCommand(state,command.type,data,{at,actor,demo:options.demo,imagePath,logMovement});if(description === undefined)fail('Operação não reconhecida.');}

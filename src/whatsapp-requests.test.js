@@ -121,6 +121,24 @@ test('API pública responde apenas a referência, limita a entrada, controla ori
   assert.equal((await post(json,{'content-type':'text/plain'})).status,415);
   assert.equal(current().version,1);
 });
+test('API compara o destinatário exibido antes de registrar ou reabrir uma solicitação',async()=>{
+  const {state,input}=example();
+  const {post,command,current}=fixture(state);
+  const first = await post(JSON.stringify(input));
+  assert.equal(first.status,201);
+  const {reference} = await first.json();
+  const changed = await command({id:crypto.randomUUID(),type:'settings.save',expectedVersion:current().version,
+    data:{phone:'telefone privado',checkoutWhatsApp:'(92) 99999-0000'}});
+  assert.equal(changed.status,200);
+  const stale = await post(JSON.stringify({...input,recipient:'5511987654321'}));
+  assert.equal(stale.status,409);
+  assert.ok(!(await stale.text()).includes('telefone privado'));
+  assert.equal((await post(JSON.stringify(input))).status,409);
+  const reopened = await post(JSON.stringify({...input,recipient:'5592999990000'}));
+  assert.equal(reopened.status,200);
+  assert.deepEqual(await reopened.json(),{reference});
+  assert.equal(current().state.whatsappRequests.length,1);
+});
 test('conversões concorrentes com frete e recebimento diferentes geram um pedido e um conflito identificável',async()=>{
   const {state,input,v}=example(); const accepted=enqueue(state,input,'sender',new Date());
   let releaseWinner, releaseLoser;

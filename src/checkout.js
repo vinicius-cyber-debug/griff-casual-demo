@@ -39,5 +39,5 @@ export function createWhatsAppCheckout({ phone, cart, catalog, customerName = ''
     '',
     'Aguardo a confirmação de disponibilidade, preços e valor final pela loja.'
   ].join('\n');
-  return { url: `https://wa.me/${number}?text=${encodeURIComponent(message)}`, message, ...totals };
+  return { url: `https://wa.me/${number}?text=${encodeURIComponent(message)}`, recipient:number, message, ...totals };
 }

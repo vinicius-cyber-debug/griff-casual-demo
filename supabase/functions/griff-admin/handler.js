@@ -138,7 +138,7 @@ export async function handleRequest(request, createAdminClient, projectUrl, limi
     const url = new URL(request.url);
     const route = url.pathname.split('/').filter(Boolean).pop();
     if (route === 'health' && request.method === 'GET') {
-      return respond({ok:true, version:'2.3.0', features:['pos.checkout','commerce','public-marketing','whatsapp-requests','staff-roles','cash-shifts']});
+      return respond({ok:true, version:'2.4.0', features:['pos.checkout','commerce','public-marketing','whatsapp-requests','staff-roles','cash-shifts','store-settings']});
     }
     if (route === 'catalog' && request.method === 'GET') return respond(publicCatalog((await snapshot(db)).state));
     if (route === 'whatsapp-requests' && request.method === 'POST') return await receiveWhatsAppRequest(request,db,snapshot,limiterSecret,respond);
