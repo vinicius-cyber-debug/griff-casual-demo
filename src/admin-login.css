@@ -1,0 +1,133 @@
+.griff-login {
+  color: #26371e;
+}
+.griff-login .griff-login-brand {
+  min-height: 100%;
+  background-color: #162016;
+  background-image: linear-gradient(180deg, rgb(12 20 12 / 72%), transparent 50%, rgb(12 20 12 / 18%)), url('../public/images/hero.jpg');
+  background-position: center;
+  background-size: cover;
+}
+.griff-login .ad-login-main {
+  min-width: 0;
+  padding: 84px clamp(32px, 6vw, 100px) 52px;
+}
+.griff-login .ad-login-card {
+  max-width: 400px;
+}
+.griff-login .ad-login-card h1 {
+  margin: 0 0 10px;
+  font: 700 clamp(32px, 3vw, 46px)/1.08 'DM Sans', Arial, sans-serif;
+  color: #213519;
+  letter-spacing: -.045em;
+}
+.griff-login .ad-login-card > p {
+  margin: 0 0 28px;
+  color: #53654b;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.griff-login .griff-login-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #31442a;
+}
+.griff-login .ad-field input {
+  min-height: 48px;
+  color: #1e3018;
+  border-color: #a6b59b;
+  font-size: 16px;
+}
+.griff-login .griff-login-field > small {
+  color: #53654b;
+  font-size: 13px;
+}
+.griff-password-input {
+  position: relative;
+}
+.griff-login .griff-password-input input {
+  padding-right: 80px;
+}
+.griff-password-input button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #3c5c2b;
+  font: 600 13px 'DM Sans', Arial, sans-serif;
+  cursor: pointer;
+}
+.griff-login :is(a, button, input):focus-visible {
+  outline: 2px solid #476d34;
+  outline-offset: 2px;
+}
+.griff-login .ad-logo:focus-visible {
+  outline-color: #c1f270;
+}
+.griff-login .ad-login-card .ad-button.primary {
+  min-height: 48px;
+  font-size: 15px;
+}
+.griff-login-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-top: 8px;
+}
+.griff-login .griff-login-link,
+.griff-login .ad-login-back,
+.griff-login .ad-login-demo a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: #3c5c2b;
+  border: 0;
+  font: 600 13px 'DM Sans', Arial, sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.griff-login .ad-login-demo {
+  margin-top: 20px;
+  padding-top: 10px;
+}
+.griff-login .ad-login-success,
+.griff-login .ad-error {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.griff-login .ad-login-success { color: #345025; }
+.griff-login .ad-error { color: #873718; }
+@media (max-width: 760px) {
+  .griff-login.ad-login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .griff-login .griff-login-brand {
+    min-height: 80px;
+    padding: 0;
+    background-image: none;
+  }
+  .griff-login .griff-login-brand > .ad-logo {
+    left: 22px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .griff-login .ad-login-main {
+    align-items: flex-start;
+    padding: 68px 22px 32px;
+  }
+  .griff-login .ad-login-back { top: 10px; right: 22px; }
+  .griff-login .ad-login-card > p { margin-bottom: 22px; }
+}

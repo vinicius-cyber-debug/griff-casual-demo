@@ -28,7 +28,7 @@ function Router({ admin }) {
   }
   if (!admin) return <Storefront/>;
   if (store.recovery) return <Admin key="recovery"/>;
-  if (!store.demo && !store.user) return <AdminLogin/>;
+  if (store.passwordSetup || store.passwordLinkError || (!store.demo && !store.user)) return <AdminLogin/>;
   return <Admin key={store.demo ? 'demo' : [store.user.id,store.user.role].join('/')}/>;
 }
 function Application() {

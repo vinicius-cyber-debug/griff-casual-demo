@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { storefrontCategories } from './catalog.js';
 
 import RecoveryStore from './RecoveryStore.jsx';
+import { invalidPasswordLink, staffAuthError, staffPasswordReturn } from './staffAuth.js';
 const StoreContext = createContext(null);
 const serverMode = window.__GRIFF_RUNTIME__?.mode === 'server';
 function database() { return new Promise((resolve, reject) => { const request = indexedDB.open('griff-admin-demo', 1); request.onupgradeneeded = () => request.result.createObjectStore('data'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(new Error('Seu navegador bloqueou o banco local. Habilite o armazenamento para usar a demonstração.')); }); }
@@ -30,6 +31,11 @@ export function useStore() { return useContext(StoreContext); }
 
 const runtime = window.__GRIFF_RUNTIME__ || {};
 const cloudEnabled = runtime.mode === 'supabase' && runtime.url && runtime.publishableKey && new URLSearchParams(location.search).get('demo') !== '1';
+function localTabStorage() { try { return window.sessionStorage; } catch { return null; } }
+// The implicit Auth client consumes the hash during initialization, including
+// on invitations that the dashboard redirects to the site's root.
+const passwordReturn = cloudEnabled ? staffPasswordReturn(location.href,localTabStorage(),
+  path=>history.replaceState(history.state,'',path),runtime.url) : null;
 const supabase = cloudEnabled ? createClient(runtime.url, runtime.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
 async function cloudAPI(path, token, options = {}) {
 
@@ -64,18 +70,44 @@ function PublicCloudStore({ children }) {
 
 function CloudAdminSession({ children }) {
   const [session, setSession] = useState(undefined);
+  const [hasPasswordLink, setHasPasswordLink] = useState(()=>Boolean(passwordReturn.get()));
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      // Recovery events also reach other tabs. Only the tab with the return
+      // from the email (or its verified session marker) enters password setup.
+      if (event === 'PASSWORD_RECOVERY' && passwordReturn.get()) setHasPasswordLink(true);
+      setSession(next);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
-  return <CloudStoreProvider key={session?.user?.id || 'signed-out'} session={session}>{children}</CloudStoreProvider>;
+  function closePasswordLink() { passwordReturn.clear(); setHasPasswordLink(false); }
+  return <CloudStoreProvider key={session?.user?.id || 'signed-out'} session={session}
+    hasPasswordLink={hasPasswordLink} closePasswordLink={closePasswordLink}>{children}</CloudStoreProvider>;
 }
 
-function CloudStoreProvider({ session, children }) {
+async function authorizePasswordLink(session) {
+  if (!passwordReturn.matches(session)) throw Object.assign(new Error(invalidPasswordLink),{status:401});
+  const {data,error} = await supabase.auth.getUser(session.access_token);
+  if (error || !data.user?.id || data.user.id !== session.user.id) {
+    if (error && (!error.status || error.status >= 500)) throw new Error('Não foi possível verificar a conta. Tente novamente.');
+    throw Object.assign(new Error(invalidPasswordLink),{status:401});
+  }
+  const staff = await cloudAPI('session',session.access_token);
+  if (staff.user?.id !== data.user.id) throw Object.assign(new Error(invalidPasswordLink),{status:401});
+}
+
+function clearReturnUrl(next='login') {
+  const route = next === 'recover' ? '#/admin/recuperar' : '#/admin';
+  history.replaceState(history.state,'',location.pathname+route);
+}
+
+function CloudStoreProvider({ session, hasPasswordLink, closePasswordLink, children }) {
   const [snapshot, setSnapshot] = useState(null);
   const [user, setUser] = useState(null);
   const [error, setError] = useState('');
   const [authError, setAuthError] = useState('');
+  const [passwordReady, setPasswordReady] = useState(false);
+  const [passwordLinkError, setPasswordLinkError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const current = useRef(null);
@@ -96,6 +128,27 @@ function CloudStoreProvider({ session, children }) {
     const stamp = ++generation.current;
     setAuthError('');
     setError('');
+    if (hasPasswordLink) {
+      clearAccess();
+      if (session === undefined) return;
+      try {
+        await authorizePasswordLink(session);
+        if (generation.current !== stamp) return;
+        passwordReturn.authorized(session);
+        setPasswordLinkError('');
+        setPasswordReady(true);
+      } catch (e) {
+        if (generation.current !== stamp) return;
+        setPasswordReady(false);
+        if (e.status === 401 || e.status === 403) {
+          setPasswordLinkError(e.message);
+          if (location.hash.includes('access_token=') || location.hash.includes('error=')) {
+            history.replaceState(history.state,'',location.pathname+'?admin=1#/admin');
+          }
+        } else setError(e.message);
+      } finally { if (generation.current === stamp) setLoading(false); }
+      return;
+    }
     if (!session) {
       clearAccess();
       setLoading(session === undefined);
@@ -119,7 +172,7 @@ function CloudStoreProvider({ session, children }) {
     const focus = () => { if (!lock.current) refresh(); };
     window.addEventListener('focus', focus);
     return () => { generation.current++; window.removeEventListener('focus', focus); };
-  }, [session?.access_token, session === undefined]);
+  }, [session?.access_token, session === undefined, hasPasswordLink]);
 
   async function run(type, data) {
     if (!user || !current.current) throw new Error('Entre com uma conta autorizada.');
@@ -148,9 +201,58 @@ function CloudStoreProvider({ session, children }) {
     } finally { lock.current = false; setBusy(false); }
   }
   async function upload(files) {if(!user)throw new Error('Entre para enviar imagens.');const ready=[];for(const file of files){if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw new Error('Use JPG, PNG ou WebP de até 5 MB.');const bitmap=await createImageBitmap(file);const factor=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.85));if(!blob||blob.size>1500000)throw new Error('Reduza a imagem antes de enviar.');const body=new FormData();body.append('image',blob,file.name);const {data}=await supabase.auth.getSession();const result=await cloudAPI('media',data.session?.access_token,{method:'POST',body});ready.push({name:file.name,url:result.url});}await run('media.add',{media:ready});return ready;}
-  async function signIn(email) {const redirect=`${location.origin}${location.pathname}?admin=1`;const {error}=await supabase.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:redirect,shouldCreateUser:true}});if(error)throw new Error(error.message);}
+  async function signIn(email,password) {
+    const {error} = await supabase.auth.signInWithPassword({email:email.trim(),password});
+    if (error) throw new Error(staffAuthError(error,'signIn'));
+  }
+  async function requestPassword(email) {
+    const redirectTo = location.origin + location.pathname + '?admin=1';
+    const {error} = await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo});
+    if (error && error.code !== 'user_not_found') throw new Error(staffAuthError(error,'requestPassword'));
+  }
+  async function cancelPasswordSetup(next='login') {
+    // Sign-out can replace this component before its click handler resumes.
+    clearReturnUrl(next);
+    if (session) {
+      const {error} = await supabase.auth.signOut({scope:'local'});
+      if (error) {
+        clearReturnUrl();
+        throw new Error('Não foi possível encerrar esta sessão. Tente novamente.');
+      }
+    }
+    setPasswordReady(false);
+    setPasswordLinkError('');
+    closePasswordLink();
+  }
+  async function setPassword(password) {
+    if (!passwordReady || !hasPasswordLink) throw new Error(invalidPasswordLink);
+    if (typeof password !== 'string' || password.length < 8) throw new Error('Use pelo menos oito caracteres na senha.');
+    const {data,error:sessionError} = await supabase.auth.getSession();
+    if (sessionError) throw new Error(invalidPasswordLink);
+    await authorizePasswordLink(data.session);
+    // updateUser reads its client's current session. Bind it to the validated
+    // account so switching users in a second tab cannot change the recipient.
+    const bound = createClient(runtime.url,runtime.publishableKey,{auth:{
+      persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'griff-password-'+crypto.randomUUID()
+    }});
+    try {
+      const {error:bindError} = await bound.auth.setSession({
+        access_token:data.session.access_token, refresh_token:data.session.refresh_token
+      });
+      if (bindError) throw new Error(invalidPasswordLink);
+      const {error} = await bound.auth.updateUser({password});
+      if (error) throw new Error(staffAuthError(error,'setPassword'));
+    } finally { await bound.auth.dispose(); }
+    setLoading(true);
+    setPasswordReady(false);
+    setPasswordLinkError('');
+    clearReturnUrl();
+    closePasswordLink();
+  }
   async function signOut(){const {error}=await supabase.auth.signOut();if(error)throw new Error(error.message);clearAccess();location.hash='/admin';}
-  return <StoreContext.Provider value={{state:snapshot?.state,version:snapshot?.version,loading,error,authError,busy,user,demo:false,run,upload,refresh,signIn,signOut}}>{children}</StoreContext.Provider>;
+  return <StoreContext.Provider value={{state:snapshot?.state,version:snapshot?.version,loading,error,authError,busy,user,demo:false,
+    run,upload,refresh,signIn,signOut,requestPassword,setPassword,cancelPasswordSetup,
+    passwordSetup:hasPasswordLink && passwordReady,passwordLinkError:hasPasswordLink ? passwordLinkError : ''}}>{children}</StoreContext.Provider>;
 }
 export function StoreProvider({admin, children}) {
   if (runtime.mode === 'recovery' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname)) return <RecoveryStore context={StoreContext}>{children}</RecoveryStore>;

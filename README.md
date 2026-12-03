@@ -20,7 +20,9 @@ Vitrine streetwear em React, com painel administrativo, Supabase Auth, PostgreSQ
 
 ## Acesso real e demonstração
 
-O endereço normal usa o Supabase. A equipe entra pelo link enviado ao e-mail autorizado. A Edge Function verifica a sessão e consulta o perfil desse e-mail na tabela privada `griff_staff_access` a cada requisição.
+O usuário do painel é o e-mail individual cadastrado para a pessoa da equipe. Para entrar, informe esse e-mail e a senha. No primeiro acesso ou se esquecer a senha, use a opção de definição ou recuperação na tela de entrada. Abra o link enviado à sua caixa de e-mail e escolha a nova senha no painel. Quem já tinha conta e entrava por link pode usar esse mesmo fluxo.
+
+A autenticação de senha é feita pelo Supabase Auth. A Edge Function verifica a sessão e consulta o perfil desse e-mail na tabela privada `griff_staff_access` a cada requisição.
 
 | Perfil | Operação permitida |
 | --- | --- |
@@ -62,7 +64,7 @@ Para uma nova instalação, siga a sequência abaixo.
 
 1. Aplique os arquivos de `supabase/migrations/` na ordem indicada pelos nomes.
 2. Aplique `supabase/seed.sql` somente para iniciar o catálogo ilustrativo. O comando não sobrescreve uma loja já existente.
-3. Cadastre o e-mail e o perfil no SQL Editor. Use o papel correspondente à função da pessoa.
+3. Para incluir alguém na equipe, cadastre o e-mail e o perfil no SQL Editor. Use o papel correspondente à função da pessoa. Se ela ainda não tiver uma conta em **Authentication → Users**, envie um convite pelo painel do Supabase. Quem já tem conta pode usar o primeiro acesso ou recuperar a senha diretamente na Griff.
 
 ```sql
 insert into public.griff_staff_access(email, role)
@@ -124,7 +126,7 @@ O envio de foto é independente do cadastro: uma foto enviada pode continuar na 
 - A versão foi feita para uma loja pequena: até 1.000 produtos, 5.000 pedidos e um documento de dados de até 8 MB. Os últimos 500 eventos de atividade e 2.000 movimentos de estoque ficam no painel. Para maior volume, migre os registros para tabelas normalizadas e mantenha um histórico completo separado.
 - Exportar JSON salva os dados e as referências das fotos; mantenha cópia dos arquivos do Storage separadamente. Não há restauração automática de backups nesta versão.
 - A atualização do catálogo aparece na próxima leitura da vitrine. Use o botão Atualizar dados no painel para buscar alterações de outra sessão.
-- O envio de links de login está sujeito aos limites de e-mail do Supabase. Para operação comercial, configure seu próprio SMTP e acompanhe as cotas do plano.
+- O primeiro acesso, os convites e a recuperação de senha dependem da entrega de e-mail pelo Supabase. Configure o SMTP da loja para entregar mensagens a toda a equipe e acompanhe as cotas de envio.
 
 ## WhatsApp do checkout
 
