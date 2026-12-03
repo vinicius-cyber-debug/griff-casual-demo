@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCommand, emptyState, report, seedProducts } from './domain.js';
+import { applyCommand as applyDomain, emptyState, report, seedProducts } from './domain.js';
 import { changePosQuantity, posPayment, posProducts, posQuote } from './pos.js';
 
-function state() {const value = emptyState();value.products = seedProducts();return value;}
-function payload(s, extra = {}) {return {reference:crypto.randomUUID(),items:[{productId:s.products[0].id,variantId:s.products[0].variants[0].id,qty:1}],customer:{name:'Cliente balcão'},shipping:0,expectedTotal:8990,method:'cash',receivedAmount:10000,confirmReceived:true,...extra};}
+const applyCommand = (state,command) => applyDomain(state,command,{operatorId:'operator-test',actor:'Operador de teste'});
+function state() {const value = emptyState();value.products = seedProducts();return applyCommand(value,{id:'seed-command-pos',type:'shifts.open',data:{shiftId:'shift-test-fixture',openingCash:0}});}
+function payload(s, extra = {}) {return {shiftId:'shift-test-fixture',reference:crypto.randomUUID(),items:[{productId:s.products[0].id,variantId:s.products[0].variants[0].id,qty:1}],customer:{name:'Cliente balcão'},shipping:0,expectedTotal:8990,method:'cash',receivedAmount:10000,confirmReceived:true,...extra};}
 const command = data => ({id:crypto.randomUUID(),type:'pos.checkout',data});
 
 test('PDV conclui recebimento e entrega em uma operação, calcula troco e atualiza relatório e estoque', () => {

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allowedTabs, canRun } from './access.js';
-import { emptyState, seedProducts } from './domain.js';
+import { applyCommand, emptyState, seedProducts } from './domain.js';
 import { posQuote } from './pos.js';
 import { handleRequest } from '../supabase/functions/griff-admin/handler.js';
 
 function fixture() {
-  const initial = emptyState();
+  let initial = emptyState();
   initial.products = seedProducts();
   initial.products[1].status = 'draft';
   initial.products[2].status = 'archived';
@@ -15,6 +15,7 @@ function fixture() {
   initial.purchases = [{id:'compra',total:23892}];
   initial.activity = [{id:'a1',description:'Detalhe interno'}];
   initial.coupons = [{code:'GRIFF',active:true,type:'percent',value:10,minimum:0,expires:'',limit:1}];
+  initial = applyCommand(initial,{id:'seed-command-one',type:'shifts.open',data:{shiftId:'seed-shift-one',openingCash:0}},{operatorId:'one',actor:'one@example.test'});
   const db = {
     current: {version:0,state:initial}, commits:0, operator:'one', role:'caixa',
     auth: {getUser: async () => ({data:{user:{id:db.operator,email:db.operator+'@example.test',email_confirmed_at:'2026-01-01'}}})},
@@ -56,8 +57,44 @@ function sale(db, reference = 'sale-ref-0001', coupon = '') {
   const items = [{productId:product.id,variantId:product.variants[0].id,qty:1}];
   const total = posQuote(db.current.state,items,coupon).total;
   return {id:crypto.randomUUID(),type:'pos.checkout',expectedVersion:db.current.version,
-    data:{reference,items,coupon,customerId:'c1',confirmReceived:true,method:'pix',shipping:0,expectedTotal:total}};
+    data:{shiftId:'seed-shift-one',reference,items,coupon,customerId:'c1',confirmReceived:true,method:'pix',shipping:0,expectedTotal:total}};
 }
+
+test('API identifica o operador pelo login e protege a conferência de caixa em leitura, escrita e conflitos', async () => {
+  const db = fixture();
+  const shiftId = 'seed-shift-one';
+  const command = (type,data) => ({id:crypto.randomUUID(),type,data,expectedVersion:db.current.version});
+  const oldClient = sale(db);
+  delete oldClient.data.shiftId;
+  assert.match((await call(db,'commands',oldClient)).value.error,/Abra seu caixa/);
+  assert.equal(db.commits,0);
+  const closure = command('shifts.close',{shiftId,expected:{cash:0,pix:0,card:0},counted:{cash:0,pix:0,card:0}});
+  assert.equal((await call(db,'commands',sale(db))).status,200);
+  assert.equal((await call(db,'commands',closure)).status,409);
+  closure.expectedVersion=db.current.version;
+  assert.equal((await call(db,'commands',closure)).status,400);
+  db.operator='two';
+  assert.deepEqual((await call(db,'state')).value.state.cashShifts,[]);
+  assert.equal((await call(db,'commands',closure)).status,400);
+  const second = await call(db,'commands',command('shifts.open',{shiftId:'second-shift',openingCash:1234,operatorId:'one',operator:'spoofed'}));
+  assert.equal(second.status,200);
+  assert.deepEqual(second.value.state.cashShifts.map(s=>[s.operatorId,s.operator]),[['two','two@example.test']]);
+  db.role='estoque';
+  assert.equal((await call(db,'state')).value.state.cashShifts,undefined);
+  assert.equal((await call(db,'commands',command('shifts.open',{shiftId:'stock-shift',openingCash:0}))).status,403);
+  db.role='gerencia';
+  assert.equal((await call(db,'state')).value.state.cashShifts.length,2);
+  db.role='caixa';db.operator='one';
+  const own = (await call(db,'state')).value.state.cashShifts;
+  assert.equal(own.length,1);
+  assert.equal(own[0].sales.pix,8990);
+  closure.data.expected.pix=8990;closure.expectedVersion=db.current.version;
+  const result = await call(db,'commands',closure);
+  assert.equal(result.status,200);
+  assert.deepEqual(result.value.state.cashShifts[0].differences,{cash:0,pix:-8990,card:0});
+  assert.equal((await call(db,'commands',sale(db,'another-sale'))).status,400);
+  assert.equal(db.current.state.orders.length,1);
+});
 
 test('perfis limitam sessões, abas e comandos atuais, com bloqueio de papéis e operações desconhecidos', async () => {
   const db = fixture();

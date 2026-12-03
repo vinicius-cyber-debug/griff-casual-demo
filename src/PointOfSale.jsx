@@ -4,6 +4,8 @@ import { money } from './shop.js';
 import { paymentLabels, productImage, statusLabels } from './domain.js';
 import { changePosQuantity, posPayment, posProducts, posQuote, readPosDraft } from './pos.js';
 import {effectiveProduct} from './commerce.js';
+import CashShiftPanel from './CashShiftPanel.jsx';
+import { activeShift, demoOperator } from './cashShifts.js';
 import './pos.css';
 
 function VariantPicker({ product, onSelect, onClose, error }) {
@@ -15,9 +17,10 @@ function VariantPicker({ product, onSelect, onClose, error }) {
   </dialog>;
 }
 
-export function ReceiptBody({order,storeName,demo}) {
+export function ReceiptBody({order,storeName,demo,recovery=false}) {
   return <article className="pos-receipt" aria-label="Resumo da venda presencial">
       <header><strong>{storeName}</strong><span>VENDA PRESENCIAL · {order.number}</span><small>{new Date(order.createdAt).toLocaleString('pt-BR',{timeZone:'America/Manaus'})}</small></header>
+      {recovery && <p className="pos-receipt-demo">SEGUNDA VIA · CÓPIA RESTAURADA</p>}
       {demo && <p className="pos-receipt-demo">DEMONSTRAÇÃO · SEM VALOR COMERCIAL</p>}
       <p>Cliente: {order.customer.name}</p>
       <div className="pos-receipt-items">{order.items.map((item,i) => <div key={i}><span><b>{item.qty}× {item.name}</b><small>{item.color} / {item.size} · {money(item.unitPrice)} cada</small></span><strong>{money(item.qty*item.unitPrice)}</strong></div>)}</div>
@@ -35,9 +38,15 @@ function Receipt({ order, storeName, demo, onNew, onOpenOrder }) {
   </section>;
 }
 
-export default function PointOfSale({ onOpenOrder }) {
+export default function PointOfSale(props) {
+  const {recovery} = useStore();
+  return recovery ? <CashShiftPanel/> : <SellingPointOfSale {...props}/>;
+}
+
+function SellingPointOfSale({ onOpenOrder }) {
   const store = useStore();
   const {state,busy,demo} = store;
+  const shift = activeShift(state.cashShifts, demo ? demoOperator : store.user?.id);
   const storageKey = `griff:pos:${demo ? 'demo' : store.user.id}`;
   const [draft,setDraft] = useState(() => readPosDraft(storageKey));
   const [query,setQuery] = useState('');
@@ -70,7 +79,7 @@ export default function PointOfSale({ onOpenOrder }) {
 
   function persist(value) { sessionStorage.setItem(storageKey,JSON.stringify(value)); }
   useEffect(() => {try {persist(draft);} catch { /* Checkout verifies that recovery information can be saved before submitting. */ }},[draft,storageKey]);
-  useEffect(() => {setConfirmed(false);},[currentTotal,method,received,draft.items,coupon]);
+  useEffect(() => {setConfirmed(false);},[currentTotal,method,received,draft.items,coupon,shift?.id]);
   useEffect(() => {
     if (!draft.pending) return;
     const recorded = state.orders.find(order => order.posReference === draft.pending.reference);
@@ -97,8 +106,9 @@ export default function PointOfSale({ onOpenOrder }) {
     setError('');
     let payload = draft.pending;
     if (!payload) {
+      if (!shift) {setError('Abra seu caixa antes de confirmar o recebimento.');return;}
       if (!quote || quoteError || payment.error || !confirmed) {setError(quoteError || payment.error || 'Confira a sacola e confirme o recebimento para concluir.');return;}
-      payload = {reference:crypto.randomUUID(),items:draft.items,coupon,shipping:0,expectedTotal:quote.total,method,receivedAmount:payment.receivedAmount,confirmReceived:true,customerId:customerId || undefined,customer:{name:customerName.trim() || 'Cliente balcão'},saveCustomer:false,notes};
+      payload = {shiftId:shift.id,reference:crypto.randomUUID(),items:draft.items,coupon,shipping:0,expectedTotal:quote.total,method,receivedAmount:payment.receivedAmount,confirmReceived:true,customerId:customerId || undefined,customer:{name:customerName.trim() || 'Cliente balcão'},saveCustomer:false,notes};
       const pendingDraft = {...draft,pending:payload};
       try {persist(pendingDraft);} catch {setError('Habilite o armazenamento do navegador para guardar a referência da venda antes de concluir.');return;}
       setDraft(pendingDraft);
@@ -115,8 +125,10 @@ export default function PointOfSale({ onOpenOrder }) {
     } finally {requestLock.current = false;}
   }
 
-  if (receipt) return <Receipt order={receipt} storeName={state.settings.name} demo={demo} onNew={() => {setReceiptId(null);setStep('catalog');}} onOpenOrder={onOpenOrder}/>;
-  return <div className={`pos-layout pos-step-${step}`}>
+  const shiftPanel = <CashShiftPanel shift={shift} pending={Boolean(draft.pending)}/>;
+  if (receipt) return <>{shiftPanel}<Receipt order={receipt} storeName={state.settings.name} demo={demo} onNew={() => {setReceiptId(null);setStep('catalog');}} onOpenOrder={onOpenOrder}/></>;
+  if (!shift && !draft.pending) return <>{shiftPanel}{error && <p className="ad-error" role="alert">{error}</p>}</>;
+  return <>{shiftPanel}<div className={`pos-layout pos-step-${step}`}>
     <section className="pos-catalog" aria-label="Catálogo do PDV">
       <div className="pos-search"><label><span className="sr-only">Buscar roupa no PDV</span><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar roupa ou código SKU…" autoComplete="off"/></label><span>{products.length} roupas</span></div>
       <div className="pos-categories" aria-label="Categorias do PDV"><button aria-pressed={!category} onClick={() => setCategory('')}>Todas</button>{state.categories.map(c => <button key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div>
@@ -159,5 +171,5 @@ export default function PointOfSale({ onOpenOrder }) {
     </section>
     {quantity > 0 && <button className="pos-mobile-cart ad-button primary" onClick={() => {setStep('cart');window.scrollTo({top:0,behavior:'smooth'});}}><span>Ver sacola ({quantity})</span><strong>{money(currentTotal)}</strong><span aria-hidden="true">→</span></button>}
     {selectedProduct && <VariantPicker error={error} product={pricedSelectedProduct} onClose={() => setSelected(null)} onSelect={(productId,variantId) => {if(change(productId,variantId,1))setSelected(null);}}/>}
-  </div>;
+  </div></>;
 }

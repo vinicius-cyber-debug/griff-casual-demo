@@ -9,6 +9,11 @@ export function normalizeWhatsAppPhone(value) {
 
 const singleLine = (value, max) => String(value || '').replace(/[\r\n\t\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
 
+export function checkoutAttempt(previous, hash, now = Date.now(), newRequest = false) {
+  if (!newRequest && previous?.hash === hash && previous.at > now - 7*86400000) return previous;
+  return {hash,key:crypto.randomUUID(),at:now};
+}
+
 export function createWhatsAppCheckout({ phone, cart, catalog, customerName = '', delivery = '', notes = '', demonstration = false }) {
   const number = normalizeWhatsAppPhone(phone);
   const totals = calculateTotals(cart, catalog);

@@ -8,6 +8,7 @@ export function publicCatalog(state) {
     id: p.id, name: p.name, sku: p.sku, category: p.category, collection: p.collection,
     description: p.description, price: p.price, compareAt: p.compareAt, status: p.status,
     badge: p.badge, images: p.images, alt: p.alt, colors: p.colors, sizes: p.sizes,
+    measurements: (p.measurements || []).map(({ size, label, cm }) => ({ size, label, cm })),
     variants: p.variants.map(v => ({ id: v.id, size: v.size, color: v.color, sku: v.sku, stock: Math.min(10, v.stock) }))
   }));
   return {

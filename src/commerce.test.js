@@ -5,7 +5,7 @@ import {effectiveProduct,customerHistory,stalledProducts,purchaseSummary,busines
 
 const now = new Date('2026-11-18T16:00:00Z');
 const command = (type,data) => ({id:crypto.randomUUID(),type,data});
-const run = (state,type,data,date = now) => applyCommand(state,command(type,data),{now:date,actor:'Operador teste'});
+const run = (state,type,data,date = now) => applyCommand(state,command(type,data),{now:date,actor:'Operador teste',operatorId:'operator-test'});
 function state() {const value = emptyState();value.products = seedProducts();return value;}
 function supplier(s) {return run(s,'suppliers.save',{name:'Fornecedor teste',active:true});}
 function purchase(s,extra = {}) {const product = s.products[0];return {supplierId:s.suppliers[0].id,items:[{productId:product.id,variantId:product.variants[0].id,qty:3,unitCost:6000}],date:'2026-11-18',dueDate:'2026-11-25',...extra};}
@@ -100,7 +100,8 @@ test('PDV combina promoção e cupom sobre preço real e congela custo recebido 
   s = run(s,'promotions.save',{name:'Drop 20',productIds:[s.products[0].id],kind:'percent',value:20,start:'2026-11-18',end:'2026-11-18',active:true});
   s = run(s,'coupons.save',{code:'LOCAL10',type:'percent',value:10,minimum:0,expires:'',active:true,limit:0});
   const input = sale(s,{reference:crypto.randomUUID(),coupon:'LOCAL10',shipping:0,expectedTotal:6473,method:'cash',receivedAmount:10000,confirmReceived:true});
-  s = run(s,'pos.checkout',input);
+  s = run(s,'shifts.open',{shiftId:'shift-promo-test',openingCash:0});
+  s = run(s,'pos.checkout',{...input,shiftId:'shift-promo-test'});
   const posOrder = s.orders[0];
   assert.equal(posOrder.status,'delivered');assert.equal(posOrder.payment,'paid');
   assert.equal(posOrder.items[0].unitPrice,7192);assert.equal(posOrder.subtotal,7192);assert.equal(posOrder.discount,719);assert.equal(posOrder.total,6473);

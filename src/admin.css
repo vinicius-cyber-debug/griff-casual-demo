@@ -7,3 +7,45 @@
 .ad-sidebar nav button{font-size:12px}.ad-page-heading p{font-size:12px;color:#7b8770}.ad-overline{color:#7d8d6d}.ad-button{font-size:11px}.ad-period,.ad-filters select{font-size:11px}.ad-metric>div{font-size:11px;color:#6c795f}.ad-metric>small{font-size:10px;color:#7b886d}.ad-card-heading h2,.ad-settings-form>h2,.ad-access-card h2{font-size:15px;color:#4c613a}.ad-card-heading p{font-size:10px;color:#8a977d}.ad-table td{font-size:11px;color:#67775a}.ad-table th{font-size:10px;color:#839373}.ad-table small{font-size:9px;color:#8e9f7f}.ad-table .ad-cell-name,.ad-order-number{font-size:11px}.ad-table td strong,.ad-table td b{color:#425b32}.ad-badge{font-size:9px}.ad-text-button{font-size:10px}.ad-low-item b{font-size:11px;color:#536d40}.ad-low-item small{font-size:9px;color:#8c9f7a}.ad-low-item>strong{font-size:10px}.ad-activity p{font-size:11px;color:#748966}.ad-activity small{font-size:9px;color:#96a787}.ad-search input{font-size:11px}.ad-pager,.ad-pager button{font-size:10px}.ad-product-cell b{font-size:11px}.ad-product-cell small{font-size:9px}.ad-field>span{font-size:11px;color:#6f895a}.ad-field input,.ad-field select,.ad-field textarea{font-size:13px;color:#405c2e}.ad-field>small{font-size:10px;color:#8fa17c}.ad-form-title{font-size:14px;color:#65854d}.ad-tip{font-size:11px;color:#7a9366}.ad-checkbox{font-size:12px;color:#728e5b}.ad-form-footer>span{font-size:10px;color:#96a584}.ad-order-lines b{font-size:12px;color:#617e49}.ad-order-lines small{font-size:10px;color:#8fa57c}.ad-order-lines strong{font-size:12px;color:#557a3b}.ad-totals{font-size:12px}.ad-order-customer p{color:#8b9e79;font-size:12px}.ad-order-customer h3{font-size:15px;color:#64844c}.ad-timeline>div{font-size:12px;color:#7a9664}.ad-timeline small{font-size:10px;color:#9bb187}.ad-access-card p{font-size:12px;color:#8b9f77}.ad-coupon>p{font-size:12px;color:#8c9f78}.ad-inline-stats{font-size:11px}.ad-chart-summary{font-size:10px}.ad-chart-summary strong{font-size:12px}.ad-chart-legend{font-size:10px}.ad-demo-banner{font-size:10px}.ad-preview,.ad-breadcrumb{font-size:12px}.ad-mode{font-size:8px}.ad-media-card strong{font-size:12px}.ad-media-card small{font-size:10px}.ad-variants-heading h3{font-size:14px;color:#718f58}.ad-variants-heading p{font-size:11px;color:#91a47d}.variant-table input{font-size:12px}.ad-brand-card p{font-size:11px}.ad-category-list span{font-size:14px}.ad-category-list small{font-size:11px}.ad-confirm-text{font-size:14px;color:#849e6d}
 @media(max-width:980px){.ad-sidebar nav button{font-size:11px}.ad-metric>small{font-size:9px}.ad-page-heading p{font-size:11px}.ad-card-heading h2{font-size:14px}.ad-table td,.ad-table .ad-cell-name,.ad-order-number{font-size:10px}.ad-demo-banner{font-size:9px}.ad-topbar>div{gap:11px}}@media(max-width:520px){.ad-page-heading p{font-size:11px}.ad-metric>div{font-size:10px}.ad-metric>small{font-size:8px}.ad-metric>strong{font-size:24px}.ad-card-heading h2{font-size:13px}.ad-card-heading p{font-size:9px}.ad-table td,.ad-table .ad-cell-name,.ad-order-number{font-size:10px}.ad-table th{font-size:9px}.ad-table small{font-size:8px}.ad-badge{font-size:8px}.ad-demo-banner{font-size:8px}.ad-text-button{font-size:9px}.ad-mode{font-size:6px}.ad-breadcrumb{font-size:10px}.ad-heading-actions .ad-button{font-size:10px}.ad-period,.ad-filters select{font-size:10px}.ad-activity p{font-size:10px}.ad-activity small{font-size:8px}.ad-chart-legend{font-size:8px}.ad-chart-summary>span{font-size:8px}.ad-chart-summary strong{font-size:10px}.ad-field>span{font-size:11px}.ad-field input,.ad-field select,.ad-field textarea{font-size:14px}.ad-field>small{font-size:9px}.ad-form-footer>.ad-button{font-size:10px}.ad-form-footer>span{font-size:9px}.ad-form-title{font-size:13px}.ad-tip{font-size:10px}.ad-checkbox{font-size:11px}.ad-order-lines b{font-size:11px}.ad-order-lines small{font-size:9px}.ad-timeline>div{font-size:11px}.ad-timeline small{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.ad-sidebar{transition:none}.ad-spinner{animation:none}}
+
+.ad-measure-row { display: grid; grid-template-columns: minmax(60px, .6fr) minmax(120px, 1.6fr) minmax(80px, .7fr) auto; align-items: end; gap: 8px; margin-top: 10px; }
+.ad-measure-row .ad-field { margin: 0; min-width: 0; }
+.ad-measure-row .ad-text-button { min-height: 44px; }
+@media (max-width:600px) {
+  .ad-measure-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 10px 0; border-bottom: 1px solid #dce2d6; }
+}
+
+.ad-work-queues {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.ad-work-queues button {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px solid var(--ad-line);
+  border-radius: 10px;
+  background: white;
+  color: var(--ad-text);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ad-work-queues button:hover { border-color: #819568; }
+.ad-work-queues button:focus-visible { outline: 3px solid #577838; outline-offset: 2px; }
+.ad-work-queues strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.ad-work-queues svg { color: #56753c; }
+.ad-filtered-stock { margin: 0 20px 12px; font-size: 13px; line-height: 1.6; color: #46543b; }
+@media (max-width:760px) {
+  .ad-work-queues { grid-template-columns: 1fr; gap: 6px; }
+  .ad-work-queues button { min-height: 44px; padding: 8px 14px; }
+}
+
+.ad-recovery-banner{margin:0;padding:.6rem 1rem;background:#d4f2ca;color:#152414;text-align:center;font:600 .9rem/1.3 system-ui}

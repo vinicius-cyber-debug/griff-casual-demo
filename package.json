@@ -8,9 +8,18 @@
     "build": "node scripts/build.mjs",
     "build:pages": "node scripts/build.mjs --pages",
     "preview": "node scripts/build.mjs --serve",
+    "backup:restore": "node scripts/backup.mjs restore",
+    "backup:preview": "node scripts/backup.mjs preview",
     "test": "node --test",
     "build:function": "node scripts/bundle-function.mjs"
   },
-  "dependencies": {"react": "19.3.1", "react-dom": "19.3.1", "@supabase/supabase-js": "2.119.0"},
-  "devDependencies": {"esbuild": "0.28.2"}
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.0",
+    "fflate": "0.8.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
 }

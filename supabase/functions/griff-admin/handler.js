@@ -2,6 +2,9 @@ import { applyCommand, BusinessError } from '../../../src/domain.js';
 import { publicCatalog } from '../../../src/catalog.js';
 import { allowedTabs, canRun, projectSnapshot } from '../../../src/access.js';
 
+import { receiveWhatsAppRequest } from './requests.js';
+import { replayWhatsAppConversion } from '../../../src/whatsapp-requests.js';
+
 const origins = new Set(['https://vinicius-cyber-debug.github.io', 'http://127.0.0.1:5173', 'http://localhost:5173']);
 const conflictMessage = 'Os dados mudaram em outra sessão. Atualize o painel e tente novamente.';
 const forbidden = 'Seu perfil não permite esta operação.';
@@ -56,6 +59,7 @@ function validateMediaUrls(command, projectUrl) {
 }
 
 function replayResponse(current, command, user, reference, respond) {
+  if (replayWhatsAppConversion(current.state,command)) return respond(projectSnapshot(current,user));
   const receipt = reference && current.state.orders.find(order => order.posReference === reference);
   if (receipt && user.role === 'caixa' && receipt.posOperatorId !== user.id) {
     return respond({error: 'Esta referência de venda não está disponível para este caixa.'}, 409);
@@ -80,7 +84,7 @@ async function executeCommand(request, db, user, projectUrl, respond) {
   if (!Number.isSafeInteger(command.expectedVersion) || command.expectedVersion !== current.version) {
     return respond({error: conflictMessage}, 409);
   }
-  if (user.role === 'caixa') {
+  if (user.role === 'caixa' && command.type === 'pos.checkout') {
     if (data.saveCustomer || !['pix', 'cash', 'card'].includes(data.method)) return respond({error: forbidden}, 403);
     if (Array.isArray(data.items) && data.items.some(row => !current.state.products.some(p => p.id === row?.productId && p.status === 'active'))) {
       return respond({error: 'Uma das peças não está disponível para venda.'}, 400);
@@ -91,11 +95,8 @@ async function executeCommand(request, db, user, projectUrl, respond) {
     return respond({error: 'O produto não está disponível para movimentação.'}, 400);
   }
   validateMediaUrls(command, projectUrl);
-  const next = applyCommand(current.state, command, {actor: user.email, demo:false});
-  if (command.type === 'pos.checkout') {
-    // applyCommand prepends the new sale. Ownership is taken only from verified Auth.
-    next.orders[0].posOperatorId = user.id;
-  }
+  const next = applyCommand(current.state, command, {actor: user.email, operatorId: user.id, demo:false});
+  if (next === current.state) return respond(projectSnapshot(current, user, reference));
   const saved = await db.rpc('griff_compare_and_swap', {p_expected_version: current.version, p_next_state: next});
   if (saved.error?.code === '40001') {
     const latest = await snapshot(db);
@@ -126,7 +127,7 @@ async function uploadMedia(request, db, respond) {
   return respond({url:bucket.getPublicUrl(key).data.publicUrl});
 }
 
-export async function handleRequest(request, createAdminClient, projectUrl) {
+export async function handleRequest(request, createAdminClient, projectUrl, limiterSecret) {
   const headers = headersFor(request);
   const respond = (value, status = 200) => new Response(JSON.stringify(value), {status, headers});
   const origin = request.headers.get('origin');
@@ -137,9 +138,10 @@ export async function handleRequest(request, createAdminClient, projectUrl) {
     const url = new URL(request.url);
     const route = url.pathname.split('/').filter(Boolean).pop();
     if (route === 'health' && request.method === 'GET') {
-      return respond({ok:true, version:'2.2.0', features:['pos.checkout','commerce','public-marketing','staff-roles']});
+      return respond({ok:true, version:'2.3.0', features:['pos.checkout','commerce','public-marketing','whatsapp-requests','staff-roles','cash-shifts']});
     }
     if (route === 'catalog' && request.method === 'GET') return respond(publicCatalog((await snapshot(db)).state));
+    if (route === 'whatsapp-requests' && request.method === 'POST') return await receiveWhatsAppRequest(request,db,snapshot,limiterSecret,respond);
     const auth = await authorized(request,db);
     if (auth.error) return respond({error:auth.error},auth.status);
     const {user} = auth;
@@ -154,7 +156,7 @@ export async function handleRequest(request, createAdminClient, projectUrl) {
     }
     return respond({error:'Rota não encontrada.'},404);
   } catch(error) {
-    if (error instanceof BusinessError) return respond({error:error.message},400);
+    if (error instanceof BusinessError) return respond({error:error.message},error.status || 400);
     console.error('Griff backend operation failed', error?.message);
     return respond({error:'Não foi possível concluir a operação. Tente novamente ou contate o responsável pela loja.'},500);
   }

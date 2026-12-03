@@ -24,7 +24,7 @@ O endereço normal usa o Supabase. A equipe entra pelo link enviado ao e-mail au
 
 | Perfil | Operação permitida |
 | --- | --- |
-| `caixa` | Vendas pelo PDV e comprovante próprio. A seleção do cliente mostra apenas nome e identificador. |
+| `caixa` | Abertura, movimentação e fechamento do próprio turno, vendas pelo PDV e comprovante próprio. A seleção do cliente mostra apenas nome e identificador. |
 | `estoque` | Consulta de saldos e movimentações, com ajustes por variante. |
 | `gerencia` | Gestão completa, incluindo pedidos manuais, custos, financeiro, estornos, mídia e exportações. |
 
@@ -92,11 +92,19 @@ Dados legados recebem as novas coleções na próxima alteração, sem apagar o 
 
 ### PDV e uso pelo celular
 
-Abra `#/admin/pdv` ou toque em **PDV** na navegação inferior. Busque pelo nome, SKU do produto ou SKU da variação; escolha tamanho e cor; confira a sacola. O cliente é opcional: sem identificação, a venda usa “Cliente balcão” e não cria um contato na agenda. Cupons usam as mesmas regras do painel. Escolha Pix, cartão ou dinheiro; para dinheiro, informe o valor recebido e confira o troco.
+Abra `#/admin/pdv` ou toque em **PDV** na navegação inferior. Informe o saldo inicial em dinheiro e toque em **Abrir caixa**. Busque pelo nome, SKU do produto ou SKU da variação; escolha tamanho e cor; confira a sacola. O cliente é opcional: sem identificação, a venda usa “Cliente balcão” e não cria um contato na agenda. Cupons usam as mesmas regras do painel. Escolha Pix, cartão ou dinheiro; para dinheiro, informe o valor recebido e confira o troco.
 
-O operador deve confirmar que recebeu o pagamento fora do sistema e entregou as peças. A operação `pos.checkout` registra pagamento, entrega, baixa de estoque e histórico na mesma transação. O servidor confere preços, estoque, cupom, total e recebimento em dinheiro. Uma referência única impede repetir a mesma venda, mesmo depois de reconectar com outro identificador de comando. Uma resposta incerta bloqueia mudanças na venda até verificar o registro. A sacola e uma eventual tentativa pendente ficam no `sessionStorage` daquela aba; mantenha-a aberta até confirmar o resultado. O PDV real exige conexão com a internet.
+O operador deve confirmar que recebeu o pagamento fora do sistema e entregou as peças. A operação `pos.checkout` registra pagamento, entrega, baixa de estoque, recebimento do turno e histórico na mesma transação. O servidor confere preços, estoque, cupom, total e recebimento em dinheiro. Uma referência única impede repetir a mesma venda, mesmo depois de reconectar com outro identificador de comando. Uma resposta incerta bloqueia mudanças na venda até verificar o registro. A sacola e uma eventual tentativa pendente ficam no `sessionStorage` daquela aba; mantenha-a aberta até confirmar o resultado. O PDV real exige conexão com a internet.
 
-O resumo pode ser impresso ou salvo como PDF pelo navegador e reimpresso nos detalhes do pedido. Ele não é nota fiscal. Não há cobrança de Pix/cartão, integração com maquininha, emissão fiscal ou gestão de abertura e fechamento de caixa. Registre taxas e despesas no financeiro.
+O resumo pode ser impresso ou salvo como PDF pelo navegador e reimpresso nos detalhes do pedido. Ele não é nota fiscal. Não há cobrança de Pix/cartão, integração com maquininha ou emissão fiscal. Registre taxas e despesas no financeiro.
+
+#### Conferência do turno
+
+Cada operador mantém um turno aberto por vez. Em **Saldo e recebimentos do turno**, confira os totais brutos das vendas presenciais em dinheiro, Pix e cartão. O saldo esperado em dinheiro soma o fundo inicial, as vendas já descontado o troco e os suprimentos, e subtrai as retiradas. Use **Movimentar dinheiro** para registrar a entrada ou saída de numerário e seu motivo.
+
+Em **Fechar caixa**, conte o dinheiro físico e confira as vendas de Pix e cartão pelos comprovantes do turno. Informe os três valores, inclusive zero quando aplicável. Depois de **Confirmar fechamento**, o PDV mostra o esperado, o contado e a diferença por meio. Valor negativo indica falta. Cada fechamento guarda a conferência daquela data. O operador consulta seus próprios turnos no PDV em **Consultar turnos**. A gerência consulta também os turnos dos demais operadores.
+
+Vendas anteriores à implantação continuam nos pedidos e no financeiro. Cada novo turno começa com o fundo informado. O financeiro registra estornos na data da devolução. Se o reembolso sair fisicamente da gaveta, lance também a retirada no turno em que o dinheiro saiu, identificando o pedido no motivo. A retirada serve à conferência física e não gera outra despesa financeira.
 
 No celular, Início, PDV, Produtos e Pedidos ficam na barra inferior; **Mais** abre todas as opções. Tabelas viram cartões com rótulos, formulários têm campos maiores e o PDV separa escolha de peças e conferência da sacola. A vitrine também tem alvos de toque maiores. A demonstração `?demo=1#/admin/pdv` usa dados locais; o modo **CONEXÃO SEGURA** usa a conta administradora e o banco da loja.
 
@@ -111,7 +119,7 @@ O envio de foto é independente do cadastro: uma foto enviada pode continuar na 
 ## Limites operacionais
 
 - Pagamentos e estornos são registros manuais de operações realizadas fora do sistema. O painel não cobra cartões nem movimenta dinheiro.
-- O checkout público abre o WhatsApp com peças, tamanhos, cores, quantidades, subtotal, nome opcional e preferência de recebimento. O cliente precisa enviar a mensagem. A abertura não registra venda, reserva estoque ou confirma pagamento. Após combinar com o cliente, o operador cadastra a venda no painel. O catálogo inicial continua ilustrativo; substitua os produtos e preços antes da operação comercial. Não há emissão de nota fiscal, integração de transportadoras ou conciliação bancária.
+- O checkout público registra uma solicitação e abre o WhatsApp com a referência, peças, tamanhos, cores, quantidades, subtotal, nome opcional e preferência de recebimento. O cliente envia a mensagem e combina o frete com a loja. Em **Pedidos → Solicitações do WhatsApp**, a gerência busca a referência, revisa os dados já preenchidos e cria o pedido. A reserva de estoque acontece nessa conversão. O catálogo inicial continua ilustrativo; substitua os produtos e preços antes da operação comercial. Não há emissão de nota fiscal, integração de transportadoras ou conciliação bancária.
 - O financeiro usa as datas comerciais de Manaus. Recebimentos e estornos entram no extrato em suas respectivas datas. O resultado estimado desconta frete, custo e despesas. O estorno integral reverte o custo original e, se a peça não voltou ao estoque, registra a perda correspondente. Uma informação histórica insuficiente aparece como pendência de conferência. O filtro por mês e os arquivos CSV usam as mesmas regras do extrato.
 - A versão foi feita para uma loja pequena: até 1.000 produtos, 5.000 pedidos e um documento de dados de até 8 MB. Os últimos 500 eventos de atividade e 2.000 movimentos de estoque ficam no painel. Para maior volume, migre os registros para tabelas normalizadas e mantenha um histórico completo separado.
 - Exportar JSON salva os dados e as referências das fotos; mantenha cópia dos arquivos do Storage separadamente. Não há restauração automática de backups nesta versão.
@@ -120,12 +128,39 @@ O envio de foto é independente do cadastro: uma foto enviada pode continuar na 
 
 ## WhatsApp do checkout
 
+A Edge Function `POST /whatsapp-requests` aceita até 30 variações e 12 KB por envio e devolve somente a referência. O servidor recalcula preços e disponibilidade. A fila aceita até oito inclusões por origem e 120 no total por hora, com até 200 solicitações pendentes. O controle usa uma assinatura da origem de rede. Cliques repetidos com a mesma chave retornam a referência original. Após o registro, a vitrine permite reabrir a conversa ou iniciar outra solicitação com as mesmas peças. A conversão e a reserva usam a mesma transação versionada. Em `?demo=1`, a fila usa o IndexedDB daquele navegador.
+
 O destino público está em `public/runtime.js`, na propriedade `checkoutWhatsApp`, atualmente `+55 92 98520-7901`. Para trocar, edite esse valor, execute `npm run build:pages` e publique no GitHub. O campo Telefone de contato nas configurações administrativas permanece como contato interno: o catálogo público atual do Supabase não expõe esse campo. A edição do destino do checkout diretamente pelo painel exige atualizar essa projeção pública no banco; não é necessário para o checkout atual.
 
-O link usa `wa.me` com mensagem codificada. O subtotal vem dos preços e variantes disponíveis no catálogo carregado, nunca dos preços gravados na sacola. Frete e valor final são confirmados pela loja. Nome e observações ficam na memória da página até o cliente abrir o WhatsApp; a sacola continua salva no navegador. A mensagem é um pedido de atendimento, não comprovante de compra ou pagamento.
+O link usa `wa.me` com mensagem codificada. O subtotal vem dos preços e variantes disponíveis no catálogo carregado, nunca dos preços gravados na sacola. Frete e valor final são confirmados pela loja. Nome e observações são opcionais e ficam na fila privada após a confirmação do cliente. A referência permanece disponível para conversão durante sete dias. Na próxima inclusão, a fila descarta solicitações vencidas e conversões com mais de uma hora desde o registro. O pedido convertido guarda a referência no histórico. A sacola fica no navegador. O botão de contato direto continua disponível quando a fila está cheia ou o registro falha.
 
 ## Identidade e fotografias
 
 A imagem `public/images/griff-original.jpg` foi fornecida pelo usuário e preservada. Ela tem 150 × 150 pixels; substitua por uma versão maior quando disponível. As fotografias ilustrativas vêm do Unsplash; as origens estão em `scripts/fetch-images.mjs`.
 
 A ideia inicial veio do projeto [MERN-Stack-eCommerce-App, de ahmedsemih](https://github.com/ahmedsemih/MERN-Stack-eCommerce-App). Esta implementação foi criada do zero; o backend desta versão utiliza Supabase.
+
+
+### Backup e restauração isolada
+
+Na gerência, abra **Configurações → Backup da loja → Baixar backup completo**. Guarde o ZIP fora da hospedagem pública. Ele inclui o estado operacional da loja e os binários das imagens do catálogo, da biblioteca e dos banners, com verificação SHA-256. O botão **Verificar um backup** lê o arquivo localmente e informa os totais encontrados. O backup é manual. As contas de autenticação e a lista de permissões do Supabase são administradas no projeto.
+
+Para restaurar e conferir em outro computador com Node.js 22 ou superior, use o código desta versão e uma pasta privada cujo destino ainda não exista:
+
+```sh
+npm ci
+npm run build
+npm run backup:restore -- "/caminho/griff-backup.zip" "/caminho/loja-restaurada"
+npm run backup:preview -- "/caminho/loja-restaurada"
+```
+
+Abra o endereço local impresso no terminal. Em **Pedidos**, **Estoque**, **Clientes** e **Imagens**, a conferência usa os registros e fotos recuperados. A pasta contém o painel em modo de leitura, as imagens e `recovery-state.json` com as referências locais. O ZIP também preserva o estado original em `state.json`. Use Ctrl+C para encerrar. O painel de conferência atende apenas no próprio computador. Mantenha os arquivos de recuperação fora de Git e GitHub Pages.
+
+
+### Separação, despacho e estoque
+
+Na **Visão geral**, os atalhos **Pagos a separar**, **Aguardando pagamento** e **Estoque baixo** abrem a fila correspondente. No pedido em preparação, preencha o código de rastreio quando houver e use **Marcar como enviado**. O detalhe guarda a data e a conta que registrou o despacho.
+
+Em **Estoque**, o saldo físico inclui as unidades reservadas ainda na loja e as peças arquivadas. O saldo vendável considera as unidades livres dos produtos ativos. A exportação usa a busca e o filtro da lista.
+
+No cadastro de roupas, organize as fotos e preencha as medidas reais para os tamanhos da peça. O link da ficha pode ser compartilhado mesmo quando a peça está esgotada.

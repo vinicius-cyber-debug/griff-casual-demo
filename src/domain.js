@@ -1,6 +1,10 @@
+import { reviewWhatsAppRequest, replayWhatsAppConversion } from './whatsapp-requests.js';
+import { stockBalances } from './operations.js';
 import { products as referenceProducts } from './shop.js';
 import { BusinessError } from './errors.js';
+import { normalizeMeasurements } from './productGuide.js';
 import { financialReport } from './financial.js';
+import { applyShiftCommand, postShiftSale, demoOperator } from './cashShifts.js';
 export { BusinessError } from './errors.js';
 import { applyCommerceCommand, businessDay, ensureCommerceState, effectiveProduct } from './commerce.js';
 
@@ -36,9 +40,15 @@ export function orderQuote(state, input, now = new Date()) {
 export function applyCommand(previous, command, options = {}) {
   if (!command || typeof command.type !== 'string') fail('Operação inválida.');
   if (!command.id || !/^[a-zA-Z0-9-]{8,80}$/.test(command.id)) fail('Identificador da operação inválido.');
-  if (previous.appliedCommands.includes(command.id)) return previous;
+  if (replayWhatsAppConversion(previous,command) || previous.appliedCommands.includes(command.id)) return previous;
   const state = ensureCommerceState(structuredClone(previous)); const data = command.data ?? {}; const actor = clean(options.actor || 'Administrador', 180); const at = (options.now || new Date()).toISOString(); let description = '';
+  const operatorId = options.operatorId || (options.demo ? demoOperator : null);
   switch (command.type) {
+    case 'shifts.open': case 'shifts.move': case 'shifts.close': {
+      description = applyShiftCommand(state, command.type, data, {operatorId, actor, at});
+      if (!description) return previous;
+      break;
+    }
     case 'products.save': {
       const old = data.id ? state.products.find(p => p.id === data.id) : null; if (data.id && !old) fail('Produto não encontrado.');
       if (old && data.expectedUpdatedAt && old.updatedAt !== data.expectedUpdatedAt) fail('Este cadastro foi alterado em outra sessão. Feche e abra a edição novamente para revisar os dados atuais.');
@@ -55,7 +65,10 @@ export function applyCommand(previous, command, options = {}) {
       if (old) for (const v of old.variants) { const next=variants.find(x=>x.id===v.id); if ((!next || next.size!==v.size || next.color!==v.color) && state.purchases.some(p=>p.status==='ordered'&&p.items.some(i=>i.productId===old.id&&i.variantId===v.id))) fail('Esta variação faz parte de uma compra em aberto. Receba ou cancele a compra antes de alterar a variação.'); }
       const images = Array.isArray(data.images) ? data.images.slice(0, 5).map(v => imagePath(v, options.demo)) : [];
       const price = integer(data.price, 'Preço', 1); const compareAt = integer(data.compareAt ?? 0, 'Preço anterior'); if (compareAt && compareAt <= price) fail('O preço anterior deve ser maior que o preço de venda.');
-      const product = { id: old?.id || crypto.randomUUID(), name: requireText(data.name, 'o nome da roupa', 140), sku, category: data.category, collection: clean(data.collection, 60) || 'Griff Casual', description: clean(data.description, 3000), price, cost: integer(data.cost ?? 0, 'Custo'), compareAt, status: data.status, badge: clean(data.badge, 25), images, variants, sizes: [...new Set(variants.map(v => v.size))], colors: old?.colors || ['#242824'], alt: clean(data.alt, 200) || clean(data.name, 140), createdAt: old?.createdAt || at, updatedAt: at };
+      const sizes = [...new Set(variants.map(v => v.size))];
+      const records = data.measurements === undefined ? (old?.measurements || []).filter(row => sizes.includes(row.size)) : data.measurements;
+      const measurements = normalizeMeasurements(records, sizes);
+      const product = { id: old?.id || crypto.randomUUID(), name: requireText(data.name, 'o nome da roupa', 140), sku, category: data.category, collection: clean(data.collection, 60) || 'Griff Casual', description: clean(data.description, 3000), price, cost: integer(data.cost ?? 0, 'Custo'), compareAt, status: data.status, badge: clean(data.badge, 25), images, variants, sizes, measurements, colors: old?.colors || ['#242824'], alt: clean(data.alt, 200) || clean(data.name, 140), createdAt: old?.createdAt || at, updatedAt: at };
       if (product.status === 'active' && !images.length) fail('Adicione pelo menos uma imagem para publicar a roupa.');
       for (const v of variants) { const before = old?.variants.find(x => x.id === v.id)?.stock || 0; if (v.stock !== before) logMovement(state, product, v, v.stock - before, old ? 'Ajuste no cadastro' : 'Estoque inicial', at, actor); }
       if (old) state.products[state.products.findIndex(p => p.id === old.id)] = product; else state.products.unshift(product);
@@ -75,8 +88,9 @@ export function applyCommand(previous, command, options = {}) {
         if (data.confirmReceived !== true) fail('Confirme o recebimento do pagamento para concluir a venda presencial.');
         if (data.shipping !== 0) fail('A venda presencial não inclui frete.');
       }
+      const ticket = !pos ? reviewWhatsAppRequest(state,data,at) : null;
       const quote = orderQuote(state, data, new Date(at)); const customer = data.customerId ? state.customers.find(c => c.id === data.customerId) || fail('Cliente não encontrado.') : { ...customerPayload(data.customer || {}), id: null };
-      if (pos || data.paid) {
+      if (pos || data.paid || ticket) {
         if (!Number.isSafeInteger(data.expectedTotal)) fail('Confira o total a receber antes de registrar o pagamento. Se necessário, atualize o painel.');
         if (data.expectedTotal !== quote.total) fail('O total mudou. Confira os itens, o desconto e o frete antes de confirmar o recebimento.');
       }
@@ -85,8 +99,15 @@ export function applyCommand(previous, command, options = {}) {
       if (!customer.id && data.saveCustomer === true) { customer.id = crypto.randomUUID(); customer.createdAt = at; state.customers.unshift(structuredClone(customer)); }
       if (!Object.keys(paymentLabels).includes(data.method || 'pix')) fail('Forma de pagamento inválida.');
       const order = { ...quote, id: crypto.randomUUID(), number: `GRF-${++state.sequence}`, customer: structuredClone(customer), status: 'pending', payment: data.paid ? 'paid' : 'pending', method: data.method || 'pix', createdAt: at, updatedAt: at, paidAt: data.paid ? at : null, channel: clean(data.channel, 30) || 'manual', notes: clean(data.notes, 2000), tracking: '', stockRestored: false, events: [{ at, actor, text: 'Pedido cadastrado; estoque reservado.' }] };
+      if (ticket) {
+        order.channel = 'WhatsApp'; order.whatsappReference = ticket.reference; order.whatsappSubmissionId = ticket.key;
+        order.whatsappReview = {customerId:data.customerId || null,saveCustomer:!data.customerId && data.saveCustomer === true,paid:Boolean(data.paid),notes:order.notes};
+        ticket.orderId = order.id;
+        order.events[0].text = 'Solicitação ' + ticket.reference + ' convertida em pedido. Estoque reservado.';
+      }
       if (pos) {
         Object.assign(order, {status:'delivered',payment:'paid',paidAt:at,channel:'presencial',posReference:data.reference,receivedAmount,change:receivedAmount-quote.total});
+        postShiftSale(state, operatorId, data.shiftId, order);
         order.events = [{at,actor,text:'Venda presencial concluída. Recebimento confirmado manualmente pelo operador; peças entregues.'}];
       }
       for (const item of order.items) { const p = availableProduct(state, item.productId); const v = p.variants.find(v => v.id === item.variantId); v.stock -= item.qty; logMovement(state, p, v, -item.qty, `${pos ? 'Venda presencial' : 'Reserva'} · ${order.number}`, at, actor); }
@@ -95,7 +116,11 @@ export function applyCommand(previous, command, options = {}) {
     case 'orders.update': {
       const order = state.orders.find(o => o.id === data.id) || fail('Pedido não encontrado.'); const changes = [];
       if (data.markPaid) { if (order.payment !== 'pending' || ['canceled', 'returned'].includes(order.status)) fail('Este pedido não pode receber pagamento.'); order.payment = 'paid'; order.paidAt = at; changes.push('Pagamento registrado manualmente.'); }
-      if (data.status && data.status !== order.status) { const next = { pending: ['preparing', 'canceled'], preparing: ['shipped', 'delivered', 'canceled'], shipped: ['delivered'], delivered: [], canceled: [], returned: [] }; if (!next[order.status].includes(data.status)) fail('Esta mudança de status não é permitida.'); if (['shipped', 'delivered'].includes(data.status) && order.payment !== 'paid') fail('Registre o pagamento antes de enviar ou entregar.'); if (data.status === 'canceled') { if (order.payment === 'paid') fail('Para cancelar um pedido pago, registre primeiro a devolução/estorno.'); restoreStock(state, order, 'Cancelamento', at, actor); } order.status = data.status; changes.push(`Status: ${statusLabels[data.status]}.`); }
+      if (data.status && data.status !== order.status) { const next = { pending: ['preparing', 'canceled'], preparing: ['shipped', 'delivered', 'canceled'], shipped: ['delivered'], delivered: [], canceled: [], returned: [] }; if (!next[order.status].includes(data.status)) fail('Esta mudança de status não é permitida.'); if (['shipped', 'delivered'].includes(data.status) && order.payment !== 'paid') fail('Registre o pagamento antes de enviar ou entregar.'); if (data.status === 'canceled') { if (order.payment === 'paid') fail('Para cancelar um pedido pago, registre primeiro a devolução/estorno.'); restoreStock(state, order, 'Cancelamento', at, actor); } if (data.status === 'shipped') {
+        order.shippedAt = at;
+        order.shippedBy = actor;
+      }
+      order.status = data.status; changes.push(`Status: ${statusLabels[data.status]}.`); }
       if (typeof data.tracking === 'string') order.tracking = clean(data.tracking, 150);
       if (typeof data.notes === 'string') order.notes = clean(data.notes, 2000);
       order.updatedAt = at; order.events.unshift({ at, actor, text: changes.join(' ') || 'Observações/rastreio atualizados.' }); description = `Atualizou o pedido ${order.number}`; break;
@@ -123,10 +148,9 @@ export function demoState() {
 }
 export function report(state, days = 30, now = new Date(), month = '') {
   const totals = financialReport(state, days, now, month);
-  const low = state.products.filter(p => p.status !== 'archived').flatMap(p => p.variants.filter(v => v.stock <= state.settings.lowStock).map(v => ({ ...v, product: p })));
+  const stock = stockBalances(state);
   const pending = state.orders.filter(order => !['delivered', 'canceled', 'returned'].includes(order.status));
-  const totalStock = state.products.reduce((sum, product) => sum + product.variants.reduce((n, variant) => n + variant.stock, 0), 0);
-  return { ...totals, low, pending, totalStock };
+  return { ...totals, ...stock, pending };
 }
 export function csv(rows) { return '\ufeff' + rows.map(row => row.map(value => { let cell = String(value ?? ''); if (typeof value !== 'number' && /^[=+@\-\t\r]/.test(cell)) cell = `'${cell}`; return `"${cell.replaceAll('"', '""')}"`; }).join(';')).join('\r\n'); }
 export const productImage = product => product?.images?.[0] || (product?.image ? `images/${product.image}.jpg` : 'images/griff-original.jpg');

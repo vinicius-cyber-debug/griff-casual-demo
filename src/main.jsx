@@ -27,6 +27,7 @@ function Router({ admin }) {
       : 'Carregando a coleção da Griff…'}</main>;
   }
   if (!admin) return <Storefront/>;
+  if (store.recovery) return <Admin key="recovery"/>;
   if (!store.demo && !store.user) return <AdminLogin/>;
   return <Admin key={store.demo ? 'demo' : [store.user.id,store.user.role].join('/')}/>;
 }

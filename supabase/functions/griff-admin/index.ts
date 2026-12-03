@@ -8,5 +8,5 @@ function adminClient() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-export const handler = (request: Request) => handleRequest(request, adminClient, Deno.env.get('SUPABASE_URL'));
+export const handler = (request: Request) => handleRequest(request, adminClient, Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
 Deno.serve(handler);

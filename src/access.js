@@ -1,3 +1,4 @@
+import { reservedByVariant } from './operations.js';
 const managerTabs = ['overview', 'pdv', 'products', 'inventory', 'orders', 'customers',
   'promotions', 'stalled', 'purchases', 'marketing', 'banners', 'coupons', 'finance',
   'reports', 'media', 'settings'];
@@ -5,7 +6,7 @@ const managerTabs = ['overview', 'pdv', 'products', 'inventory', 'orders', 'cust
 const managementCommands = new Set([
   'catalog.seed', 'products.save', 'products.archive', 'categories.save', 'categories.delete',
   'inventory.adjust', 'customers.save', 'orders.create', 'orders.update', 'orders.refund',
-  'pos.checkout', 'coupons.save', 'expenses.save', 'expenses.delete', 'settings.save', 'media.add',
+  'shifts.open', 'shifts.move', 'shifts.close', 'pos.checkout', 'coupons.save', 'expenses.save', 'expenses.delete', 'settings.save', 'media.add',
   'promotions.save', 'promotions.archive', 'suppliers.save', 'purchases.save', 'purchases.receive',
   'purchases.cancel', 'purchases.pay', 'campaigns.save', 'banners.save', 'banners.archive',
 ]);
@@ -19,7 +20,7 @@ export function allowedTabs(role) {
 
 export function canRun(role, commandType) {
   if (role === 'gerencia') return managementCommands.has(commandType);
-  if (role === 'caixa') return commandType === 'pos.checkout';
+  if (role === 'caixa') return ['pos.checkout','shifts.open','shifts.move','shifts.close'].includes(commandType);
   if (role === 'estoque') return commandType === 'inventory.adjust';
   return false;
 }
@@ -72,6 +73,7 @@ export function projectSnapshot(snapshot, user, receiptReference) {
     expenses: [], purchases: [], suppliers: [], banners: [], campaigns: [], media: [], activity: [],
   };
   if (cashier) {
+    result.cashShifts = (state.cashShifts || []).filter(shift => shift.operatorId === user.id);
     const receipt = state.orders.find(order => order.posReference && order.posOperatorId === user.id &&
       (!receiptReference || order.posReference === receiptReference));
     if (receipt) result.orders.push(receiptForCashier(receipt));
@@ -80,6 +82,8 @@ export function projectSnapshot(snapshot, user, receiptReference) {
     result.promotions = (state.promotions || []).filter(p => p.active)
       .map(p => fields(p, ['id', 'name', 'active', 'kind', 'value', 'productIds', 'start', 'end']));
   } else {
+    result.archivedInventory = state.products.filter(p => p.status === 'archived').map(p => productForStaff(p, false));
+    result.reservedUnits = reservedByVariant(state.orders);
     result.movements = state.movements.slice(0, 15)
       .map(m => fields(m, ['id', 'productName', 'variant', 'at', 'delta', 'reason', 'after']));
   }
