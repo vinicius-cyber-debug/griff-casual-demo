@@ -31,7 +31,7 @@ function Receipt({ order, storeName, demo, onNew, onOpenOrder }) {
   return <section className="ad-card pos-success">
     <div className="pos-success-heading"><span aria-hidden="true">✓</span><div><span className="ad-overline">{demo ? 'VENDA DE TESTE' : 'VENDA REGISTRADA'}</span><h2>Tudo certo no balcão.</h2><p>Pagamento registrado e estoque atualizado.</p></div></div>
     <ReceiptBody order={order} storeName={storeName} demo={demo}/>
-    <div className="pos-success-actions"><button className="ad-button primary" onClick={onNew}>Iniciar nova venda</button><button className="ad-button secondary" onClick={() => window.print()}>Imprimir / salvar PDF</button><button className="ad-text-button" onClick={() => onOpenOrder(order.id)}>Ver no histórico de pedidos →</button></div>
+    <div className="pos-success-actions"><button className="ad-button primary" onClick={onNew}>Iniciar nova venda</button><button className="ad-button secondary" onClick={() => window.print()}>Imprimir / salvar PDF</button>{onOpenOrder && <button className="ad-text-button" onClick={() => onOpenOrder(order.id)}>Ver no histórico de pedidos →</button>}</div>
   </section>;
 }
 

@@ -27,7 +27,7 @@ test('promoção vigente usa menor preço uma vez e servidor preserva preço bru
   assert.deepEqual(effectiveProduct(discounted,s.promotions,now),discounted);
   assert.equal(effectiveProduct(discounted,[],now).price,8990);
   assert.equal(s.products[0].price,8990);assert.equal(orderQuote(s,sale(s),now).total,7192);
-  const withSale = run(s,'orders.create',sale(s,{paid:true}));
+  const withSale = run(s,'orders.create',sale(s,{paid:true,expectedTotal:7192}));
   const after = run(withSale,'promotions.archive',{id:s.promotions.find(p => p.name === 'Drop 20').id});
   assert.equal(after.orders[0].items[0].unitPrice,7192);assert.equal(after.orders[0].items[0].unitCost,s.products[0].cost);
   assert.equal(orderQuote(after,sale(after),now).total,8890);
@@ -94,7 +94,7 @@ test('recebimento protege estoque e novo custo contra formulário aberto antes d
 
 test('PDV combina promoção e cupom sobre preço real e congela custo recebido sem alterar vendas antigas', () => {
   let s = supplier(state());const firstCost = s.products[0].cost;
-  s = run(s,'orders.create',sale(s,{paid:true}));const originalOrderId = s.orders[0].id;
+  s = run(s,'orders.create',sale(s,{paid:true,expectedTotal:8990}));const originalOrderId = s.orders[0].id;
   s = run(s,'purchases.save',purchase(s));s = run(s,'purchases.receive',{id:s.purchases[0].id});
   const receivedCost = s.products[0].cost;assert.notEqual(receivedCost,firstCost);
   s = run(s,'promotions.save',{name:'Drop 20',productIds:[s.products[0].id],kind:'percent',value:20,start:'2026-11-18',end:'2026-11-18',active:true});
@@ -127,8 +127,8 @@ test('contas a pagar tratam vencimento, cancelamento e registro de pagamento sem
 
 test('histórico de cliente usa identificador, preserva pedidos e exclui estornos da receita', () => {
   let s = state();s = run(s,'customers.save',{name:'Mesmo nome',email:'a@example.com'});const id = s.customers[0].id;
-  s = run(s,'orders.create',sale(s,{customerId:id,paid:true}));
-  s = run(s,'orders.create',sale(s,{customer:{name:'Mesmo nome',email:'a@example.com'},paid:true}));
+  s = run(s,'orders.create',sale(s,{customerId:id,paid:true,expectedTotal:8990}));
+  s = run(s,'orders.create',sale(s,{customer:{name:'Mesmo nome',email:'a@example.com'},paid:true,expectedTotal:8990}));
   const history = customerHistory(s,id);assert.equal(history.orders.length,1);assert.equal(history.totalSpent,8990);assert.deepEqual(history.sizes,[{size:'P',qty:1}]);
   s = run(s,'orders.refund',{id:history.orders[0].id,reason:'Teste',restock:true});
   const after = customerHistory(s,id);assert.equal(after.orders.length,1);assert.equal(after.totalSpent,0);assert.equal(after.paidCount,0);

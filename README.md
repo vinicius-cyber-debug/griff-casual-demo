@@ -20,7 +20,15 @@ Vitrine streetwear em React, com painel administrativo, Supabase Auth, PostgreSQ
 
 ## Acesso real e demonstração
 
-O endereço normal usa o Supabase. A administração exige um link de acesso enviado pelo Supabase ao e-mail autorizado. O login é conferido novamente no servidor e o e-mail precisa constar na tabela privada `griff_admin_emails`.
+O endereço normal usa o Supabase. A equipe entra pelo link enviado ao e-mail autorizado. A Edge Function verifica a sessão e consulta o perfil desse e-mail na tabela privada `griff_staff_access` a cada requisição.
+
+| Perfil | Operação permitida |
+| --- | --- |
+| `caixa` | Vendas pelo PDV e comprovante próprio. A seleção do cliente mostra apenas nome e identificador. |
+| `estoque` | Consulta de saldos e movimentações, com ajustes por variante. |
+| `gerencia` | Gestão completa, incluindo pedidos manuais, custos, financeiro, estornos, mídia e exportações. |
+
+Na vitrine, todos os perfis recebem o catálogo público. No painel, leitura e gravação devolvem dados específicos do perfil. Para alterar o acesso de uma pessoa, atualize o papel dela na tabela da equipe. Para revogar o acesso, remova o registro.
 
 O parâmetro `?demo=1` abre uma demonstração isolada, com dados fictícios no IndexedDB do navegador. Ela não modifica o banco real. Não cadastre dados pessoais reais na demonstração.
 
@@ -48,20 +56,22 @@ A primeira tarefa gera `docs/`, publicada pelo GitHub Pages a partir de `main` e
 
 O projeto em uso está identificado em `public/runtime.js`. A chave `sb_publishable_…` é uma chave pública de conexão; ela não dá acesso aos registros administrativos. Nunca coloque senha do banco, chave secreta, token de usuário ou chave de serviço no frontend ou no GitHub.
 
-Para reproduzir em outro projeto:
+Em uma instalação existente, aplique a migração pendente `20261203121247_griff_staff_roles.sql`, publique a função `griff-admin` e depois o frontend de `docs/`. A migração conserva os e-mails já autorizados como gerência. Atribua os papéis da equipe depois de confirmar a publicação. Versões anteriores da função reconhecem somente gerência pela visão de compatibilidade.
+
+Para uma nova instalação, siga a sequência abaixo.
 
 1. Aplique os arquivos de `supabase/migrations/` na ordem indicada pelos nomes.
 2. Aplique `supabase/seed.sql` somente para iniciar o catálogo ilustrativo. O comando não sobrescreve uma loja já existente.
-3. Cadastre privadamente o e-mail do administrador, substituindo o exemplo abaixo no SQL Editor:
+3. Cadastre o e-mail e o perfil no SQL Editor. Use o papel correspondente à função da pessoa.
 
 ```sql
-insert into public.griff_admin_emails(email)
-values ('administrador@exemplo.com')
-on conflict (email) do nothing;
+insert into public.griff_staff_access(email, role)
+values ('caixa@exemplo.com', 'caixa')
+on conflict (email) do update set role = excluded.role;
 ```
 
-4. Publique a função `griff-admin` com o arquivo gerado por `npm run build:function`. Ela usa as variáveis de servidor `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`, fornecidas pelo ambiente do Supabase. O handler valida cada sessão com `auth.getUser()` e consulta a lista privada de administradores.
-5. A configuração `verify_jwt = false` evita a validação antiga limitada ao segredo legado do gateway; a validação dos JWTs atuais permanece obrigatória dentro da função. O catálogo público utiliza uma função SQL separada, que retorna somente campos próprios para a vitrine.
+4. Publique a função `griff-admin` com o arquivo gerado por `npm run build:function`. Ela usa as variáveis de servidor `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`, fornecidas pelo ambiente do Supabase. O handler valida cada sessão com `auth.getUser()` e consulta a tabela privada de perfis.
+5. A configuração `verify_jwt = false` evita a validação antiga limitada ao segredo legado do gateway; a validação dos JWTs atuais permanece obrigatória dentro da função. A vitrine usa a rota pública de catálogo da Edge Function. A RPC SQL permanece disponível para leitores legados.
 6. Configure a Site URL para o endereço final da vitrine e permita o retorno `https://SEU-ENDERECO/?admin=1` em Authentication > URL Configuration.
 7. Atualize `public/runtime.js` e a lista de origens permitidas da Edge Function para a nova hospedagem; gere e publique novamente o frontend.
 
@@ -78,7 +88,7 @@ As tabelas administrativas têm RLS e nenhum acesso direto de `anon` ou `authent
 - **Marketing:** calendário de campanhas, canal, peças, mensagem e anotações internas. O texto pode ser gerado a partir dos preços atuais, copiado ou exportado. Publicação e envio são manuais; não há anúncios pagos ou disparos automáticos.
 - **Banners:** até cinco ativos, com imagem enviada para o Storage ou escolhida da biblioteca, textos, botão, destino e ordem. O carrossel é controlado por setas; sem banners ativos, permanece a apresentação original.
 
-Dados legados recebem as novas coleções na próxima alteração, sem apagar o catálogo ou os pedidos. O endpoint público `GET /functions/v1/griff-admin/catalog` expõe somente catálogo, promoções, banners e nome/Instagram da loja; o frontend atual usa esse endpoint. A RPC SQL anterior continua disponível para compatibilidade. Compras, fornecedores, campanhas internas e clientes permanecem privados.
+Dados legados recebem as novas coleções na próxima alteração, sem apagar o catálogo ou os pedidos. O endpoint público `GET /functions/v1/griff-admin/catalog` expõe produtos ativos, suas categorias na ordem cadastrada, promoções, banners e nome/Instagram da loja; o frontend atual usa esse endpoint. A RPC SQL anterior continua disponível para compatibilidade. Compras, fornecedores, campanhas internas e clientes permanecem privados.
 
 ### PDV e uso pelo celular
 
@@ -92,6 +102,8 @@ No celular, Início, PDV, Produtos e Pedidos ficam na barra inferior; **Mais** a
 
 Criar um pedido reserva o estoque imediatamente. O cancelamento de um pedido pendente devolve as peças uma única vez. Pedidos pagos precisam de registro de estorno/devolução. O operador escolhe se as peças voltam ao estoque. Tamanhos e cores de uma variação com histórico não podem ser reaproveitados; crie uma variação nova.
 
+Antes de salvar um pedido manual pago, o operador confere itens, subtotal, cupom, desconto, frete, total e meio de pagamento. Se a cotação mudar, a confirmação deve ser refeita. Os cupons continuam válidos até o fim da data indicada em Manaus.
+
 Os preços do pedido são definidos pelo servidor a partir do catálogo e ficam registrados no histórico, mesmo depois de editar o produto. As atualizações usam uma versão do banco e uma transação para impedir perda de alterações simultâneas e venda com estoque negativo. Após conflito, atualize os dados e revise a operação.
 
 O envio de foto é independente do cadastro: uma foto enviada pode continuar na biblioteca mesmo se o formulário da roupa for cancelado.
@@ -100,7 +112,7 @@ O envio de foto é independente do cadastro: uma foto enviada pode continuar na 
 
 - Pagamentos e estornos são registros manuais de operações realizadas fora do sistema. O painel não cobra cartões nem movimenta dinheiro.
 - O checkout público abre o WhatsApp com peças, tamanhos, cores, quantidades, subtotal, nome opcional e preferência de recebimento. O cliente precisa enviar a mensagem. A abertura não registra venda, reserva estoque ou confirma pagamento. Após combinar com o cliente, o operador cadastra a venda no painel. O catálogo inicial continua ilustrativo; substitua os produtos e preços antes da operação comercial. Não há emissão de nota fiscal, integração de transportadoras ou conciliação bancária.
-- O resultado financeiro é uma estimativa: receita paga menos frete, custo das peças vendidas e despesas cadastradas. Cadastre taxas e impostos como despesas. Estornos deixam de compor a receita paga.
+- O financeiro usa as datas comerciais de Manaus. Recebimentos e estornos entram no extrato em suas respectivas datas. O resultado estimado desconta frete, custo e despesas. O estorno integral reverte o custo original e, se a peça não voltou ao estoque, registra a perda correspondente. Uma informação histórica insuficiente aparece como pendência de conferência. O filtro por mês e os arquivos CSV usam as mesmas regras do extrato.
 - A versão foi feita para uma loja pequena: até 1.000 produtos, 5.000 pedidos e um documento de dados de até 8 MB. Os últimos 500 eventos de atividade e 2.000 movimentos de estoque ficam no painel. Para maior volume, migre os registros para tabelas normalizadas e mantenha um histórico completo separado.
 - Exportar JSON salva os dados e as referências das fotos; mantenha cópia dos arquivos do Storage separadamente. Não há restauração automática de backups nesta versão.
 - A atualização do catálogo aparece na próxima leitura da vitrine. Use o botão Atualizar dados no painel para buscar alterações de outra sessão.

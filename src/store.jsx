@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { applyCommand, demoState } from './domain.js';
 import { emptyState } from './domain.js';
 import { createClient } from '@supabase/supabase-js';
+import { storefrontCategories } from './catalog.js';
 
 const StoreContext = createContext(null);
 const serverMode = window.__GRIFF_RUNTIME__?.mode === 'server';
@@ -29,22 +30,120 @@ async function cloudAPI(path, token, options = {}) {
   if (!response.ok) { const error = new Error(result.error || 'Não foi possível acessar o servidor.'); error.status = response.status; throw error; }
   return result;
 }
-function CloudStoreProvider({ children }) {
-  const [session,setSession] = useState(undefined); const [snapshot,setSnapshot] = useState(null); const [user,setUser] = useState(null); const [error,setError] = useState(''); const [authError,setAuthError] = useState(''); const [busy,setBusy] = useState(false); const [loading,setLoading] = useState(true); const current = useRef(null); const sessionRef = useRef(null); const lock = useRef(false); const generation = useRef(0); const pendingCommand = useRef(null);
-  useEffect(() => { let alive=true; supabase.auth.getSession().then(({data,error}) => { if (!alive) return; if(error)setAuthError(error.message); setSession(data?.session || null); }); const {data} = supabase.auth.onAuthStateChange((_event,newSession)=>{if(alive)setSession(newSession);}); return()=>{alive=false;data.subscription.unsubscribe();}; },[]);
-  async function refresh(explicitSession) {
-    const active = explicitSession === undefined ? sessionRef.current : explicitSession; const stamp=++generation.current;setError('');setAuthError('');
-    try { let result; let verified=null; if(active?.access_token) { try { const info=await cloudAPI('session',active.access_token); verified=info.user; result=await cloudAPI('state',active.access_token); } catch(e) { if(e.status===401||e.status===403)setAuthError(e.message);else throw e; } }
-      if(!result){const catalog=await cloudAPI('catalog');result={version:0,state:{...emptyState(),promotions:catalog.promotions||[],banners:catalog.banners||[],products:catalog.products.map(p=>({...p,cost:0})),settings:{...emptyState().settings,...catalog.settings}}};}
-      if(stamp!==generation.current)return;current.current=result;setSnapshot(result);setUser(verified);if(verified&&new URLSearchParams(location.search).get('admin')==='1'&&!location.hash.startsWith('#/admin'))location.hash='/admin';
-    }catch(e){if(stamp===generation.current)setError(e.message);}finally{if(stamp===generation.current)setLoading(false);}
+function PublicCloudStore({ children }) {
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  const generation = useRef(0);
+  async function refresh() {
+    const stamp = ++generation.current;
+    setError('');
+    try {
+      const catalog = await cloudAPI('catalog');
+      if (stamp !== generation.current) return;
+      const initial = emptyState();
+      setState({ ...initial, ...catalog, categories: storefrontCategories(catalog.products, catalog.categories),
+        settings: { ...initial.settings, ...catalog.settings } });
+    } catch (e) { if (stamp === generation.current) setError(e.message); }
   }
-  useEffect(()=>{if(session===undefined)return;sessionRef.current=session;refresh(session);},[session?.access_token,session===undefined]);
-  useEffect(()=>{const focus=()=>{if(!lock.current&&sessionRef.current!==undefined)refresh();};window.addEventListener('focus',focus);return()=>window.removeEventListener('focus',focus);},[]);
-  async function run(type,data) {if(!user)throw new Error('Entre com uma conta administradora.');if(lock.current)throw new Error('Aguarde a operação em andamento.');lock.current=true;setBusy(true);try{const {data:auth,error}=await supabase.auth.getSession();if(error||!auth.session)throw new Error('Sua sessão expirou. Entre novamente.');const fingerprint=type+JSON.stringify(data); const retryId=pendingCommand.current?.fingerprint===fingerprint?pendingCommand.current.id:crypto.randomUUID(); pendingCommand.current={fingerprint,id:retryId}; const result=await cloudAPI('commands',auth.session.access_token,{method:'POST',headers:{'Content-Type':'application/json','X-Griff-Admin':'1'},body:JSON.stringify({id:retryId,type,data,expectedVersion:current.current.version})});pendingCommand.current=null;current.current=result;setSnapshot(result);return result.state;}catch(e){if(e.status===400||e.status===409)pendingCommand.current=null;if(e.status===409)await refresh();throw e;}finally{lock.current=false;setBusy(false);}}
+  useEffect(() => {
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { generation.current++; window.removeEventListener('focus', refresh); };
+  }, []);
+  return <StoreContext.Provider value={{ state, loading: !state && !error, error, demo: false, refresh }}>{children}</StoreContext.Provider>;
+}
+
+function CloudAdminSession({ children }) {
+  const [session, setSession] = useState(undefined);
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  return <CloudStoreProvider key={session?.user?.id || 'signed-out'} session={session}>{children}</CloudStoreProvider>;
+}
+
+function CloudStoreProvider({ session, children }) {
+  const [snapshot, setSnapshot] = useState(null);
+  const [user, setUser] = useState(null);
+  const [error, setError] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const current = useRef(null);
+  const lock = useRef(false);
+  const generation = useRef(0);
+  const pendingCommand = useRef(null);
+  function clearAccess() {
+    current.current = null;
+    setSnapshot(null);
+    setUser(null);
+  }
+  function accept(result, identity) {
+    current.current = result;
+    setSnapshot(result);
+    setUser({ ...identity, role: result.role });
+  }
+  async function refresh() {
+    const stamp = ++generation.current;
+    setAuthError('');
+    setError('');
+    if (!session) {
+      clearAccess();
+      setLoading(session === undefined);
+      return;
+    }
+    try {
+      const info = await cloudAPI('session', session.access_token);
+      const result = await cloudAPI('state', session.access_token);
+      if (generation.current === stamp) accept(result, info.user);
+    } catch (e) {
+      if (generation.current !== stamp) return;
+      clearAccess();
+      if (e.status === 401 || e.status === 403) setAuthError(e.message);
+      else setError(e.message);
+    } finally {
+      if (generation.current === stamp) setLoading(false);
+    }
+  }
+  useEffect(() => {
+    refresh();
+    const focus = () => { if (!lock.current) refresh(); };
+    window.addEventListener('focus', focus);
+    return () => { generation.current++; window.removeEventListener('focus', focus); };
+  }, [session?.access_token, session === undefined]);
+
+  async function run(type, data) {
+    if (!user || !current.current) throw new Error('Entre com uma conta autorizada.');
+    if (lock.current) throw new Error('Aguarde a operação em andamento.');
+    lock.current = true;
+    setBusy(true);
+    try {
+      const { data: auth, error } = await supabase.auth.getSession();
+      if (error || auth.session?.user.id !== user.id) throw new Error('Sua sessão mudou. Entre novamente.');
+      const fingerprint = type + JSON.stringify(data);
+      if (pendingCommand.current?.fingerprint !== fingerprint) {
+        pendingCommand.current = { fingerprint, id: crypto.randomUUID() };
+      }
+      const result = await cloudAPI('commands', auth.session.access_token, {
+        method:'POST', headers: { 'Content-Type':'application/json', 'X-Griff-Admin':'1' },
+        body: JSON.stringify({ id:pendingCommand.current.id, type, data, expectedVersion:current.current.version })
+      });
+      pendingCommand.current = null;
+      generation.current++;
+      accept(result, user);
+      return result.state;
+    } catch (e) {
+      if ([400,401,403,409].includes(e.status)) pendingCommand.current = null;
+      if ([401,403,409].includes(e.status)) await refresh();
+      throw e;
+    } finally { lock.current = false; setBusy(false); }
+  }
   async function upload(files) {if(!user)throw new Error('Entre para enviar imagens.');const ready=[];for(const file of files){if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw new Error('Use JPG, PNG ou WebP de até 5 MB.');const bitmap=await createImageBitmap(file);const factor=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.85));if(!blob||blob.size>1500000)throw new Error('Reduza a imagem antes de enviar.');const body=new FormData();body.append('image',blob,file.name);const {data}=await supabase.auth.getSession();const result=await cloudAPI('media',data.session?.access_token,{method:'POST',body});ready.push({name:file.name,url:result.url});}await run('media.add',{media:ready});return ready;}
   async function signIn(email) {const redirect=`${location.origin}${location.pathname}?admin=1`;const {error}=await supabase.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:redirect,shouldCreateUser:true}});if(error)throw new Error(error.message);}
-  async function signOut(){const {error}=await supabase.auth.signOut();if(error)throw new Error(error.message);setUser(null);location.hash='/admin';}
-  return <StoreContext.Provider value={{state:snapshot?.state,version:snapshot?.version,loading,error,authError,busy,user,demo:false,run,upload,refresh:()=>refresh(),signIn,signOut}}>{children}</StoreContext.Provider>;
+  async function signOut(){const {error}=await supabase.auth.signOut();if(error)throw new Error(error.message);clearAccess();location.hash='/admin';}
+  return <StoreContext.Provider value={{state:snapshot?.state,version:snapshot?.version,loading,error,authError,busy,user,demo:false,run,upload,refresh,signIn,signOut}}>{children}</StoreContext.Provider>;
 }
-export function StoreProvider({children}){return cloudEnabled?<CloudStoreProvider>{children}</CloudStoreProvider>:<DemoStoreProvider>{children}</DemoStoreProvider>;}
+export function StoreProvider({admin, children}) {
+  if (!cloudEnabled) return <DemoStoreProvider>{children}</DemoStoreProvider>;
+  return admin ? <CloudAdminSession>{children}</CloudAdminSession> : <PublicCloudStore>{children}</PublicCloudStore>;
+}

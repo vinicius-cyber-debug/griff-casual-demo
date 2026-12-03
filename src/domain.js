@@ -1,7 +1,8 @@
 import { products as referenceProducts } from './shop.js';
 import { BusinessError } from './errors.js';
+import { financialReport } from './financial.js';
 export { BusinessError } from './errors.js';
-import { applyCommerceCommand, ensureCommerceState, effectiveProduct } from './commerce.js';
+import { applyCommerceCommand, businessDay, ensureCommerceState, effectiveProduct } from './commerce.js';
 
 const fail = message => { throw new BusinessError(message); };
 const clean = (value, limit = 200) => String(value ?? '').trim().slice(0, limit);
@@ -28,7 +29,7 @@ export function orderQuote(state, input, now = new Date()) {
   const subtotal = items.reduce((n, i) => n + i.qty * i.unitPrice, 0);
   let discount = 0; let coupon = null;
   const code = clean(input.coupon, 40).toUpperCase();
-  if (code) { coupon = state.coupons.find(c => c.code === code && c.active) || fail('Cupom inválido ou inativo.'); if (coupon.expires && coupon.expires < now.toISOString().slice(0, 10)) fail('Este cupom expirou.'); if (subtotal < coupon.minimum) fail('O pedido não atingiu o valor mínimo do cupom.'); if (coupon.limit && state.orders.filter(o => o.coupon === code && !['canceled', 'returned'].includes(o.status)).length >= coupon.limit) fail('O limite de uso deste cupom foi atingido.'); discount = coupon.type === 'percent' ? Math.round(subtotal * coupon.value / 100) : Math.min(subtotal, coupon.value); }
+  if (code) { coupon = state.coupons.find(c => c.code === code && c.active) || fail('Cupom inválido ou inativo.'); if (coupon.expires && coupon.expires < businessDay(now)) fail('Este cupom expirou.'); if (subtotal < coupon.minimum) fail('O pedido não atingiu o valor mínimo do cupom.'); if (coupon.limit && state.orders.filter(o => o.coupon === code && !['canceled', 'returned'].includes(o.status)).length >= coupon.limit) fail('O limite de uso deste cupom foi atingido.'); discount = coupon.type === 'percent' ? Math.round(subtotal * coupon.value / 100) : Math.min(subtotal, coupon.value); }
   const shipping = integer(input.shipping ?? 0, 'Frete', 0, 10000000);
   return { items, subtotal, discount, shipping, total: subtotal - discount + shipping, coupon: code || null, cost: items.reduce((n, i) => n + i.qty * i.unitCost, 0) };
 }
@@ -75,7 +76,10 @@ export function applyCommand(previous, command, options = {}) {
         if (data.shipping !== 0) fail('A venda presencial não inclui frete.');
       }
       const quote = orderQuote(state, data, new Date(at)); const customer = data.customerId ? state.customers.find(c => c.id === data.customerId) || fail('Cliente não encontrado.') : { ...customerPayload(data.customer || {}), id: null };
-      if (pos && integer(data.expectedTotal, 'Total conferido') !== quote.total) fail('O total mudou. Confira os itens e o desconto antes de concluir.');
+      if (pos || data.paid) {
+        if (!Number.isSafeInteger(data.expectedTotal)) fail('Confira o total a receber antes de registrar o pagamento. Se necessário, atualize o painel.');
+        if (data.expectedTotal !== quote.total) fail('O total mudou. Confira os itens, o desconto e o frete antes de confirmar o recebimento.');
+      }
       const receivedAmount = pos && data.method === 'cash' ? integer(data.receivedAmount, 'Valor recebido') : quote.total;
       if (pos && receivedAmount < quote.total) fail('O valor recebido em dinheiro é menor que o total da venda.');
       if (!customer.id && data.saveCustomer === true) { customer.id = crypto.randomUUID(); customer.createdAt = at; state.customers.unshift(structuredClone(customer)); }
@@ -96,7 +100,7 @@ export function applyCommand(previous, command, options = {}) {
       if (typeof data.notes === 'string') order.notes = clean(data.notes, 2000);
       order.updatedAt = at; order.events.unshift({ at, actor, text: changes.join(' ') || 'Observações/rastreio atualizados.' }); description = `Atualizou o pedido ${order.number}`; break;
     }
-    case 'orders.refund': { const order = state.orders.find(o => o.id === data.id) || fail('Pedido não encontrado.'); if (order.payment !== 'paid') fail('Somente pedidos pagos podem receber registro de estorno.'); const reason = requireText(data.reason, 'o motivo do estorno', 500); if (data.restock) restoreStock(state, order, 'Devolução', at, actor); order.payment = 'refunded'; order.status = ['shipped', 'delivered'].includes(order.status) ? 'returned' : 'canceled'; order.updatedAt = at; order.refundedAt = at; order.events.unshift({ at, actor, text: `Estorno registrado manualmente: ${reason}. Estoque ${data.restock ? 'reposto' : 'não reposto'}.` }); description = `Registrou estorno do pedido ${order.number}`; break; }
+    case 'orders.refund': { const order = state.orders.find(o => o.id === data.id) || fail('Pedido não encontrado.'); if (order.payment !== 'paid') fail('Somente pedidos pagos podem receber registro de estorno.'); const reason = requireText(data.reason, 'o motivo do estorno', 500); if (data.restock !== undefined && typeof data.restock !== 'boolean') fail('Informe se as peças retornam ao estoque.'); if (data.restock) restoreStock(state, order, 'Devolução', at, actor); order.stockRestored = data.restock === true; order.payment = 'refunded'; order.status = ['shipped', 'delivered'].includes(order.status) ? 'returned' : 'canceled'; order.updatedAt = at; order.refundedAt = at; order.events.unshift({ at, actor, text: `Estorno registrado manualmente: ${reason}. Estoque ${data.restock ? 'reposto' : 'não reposto'}.` }); description = `Registrou estorno do pedido ${order.number}`; break; }
     case 'coupons.save': { const code = requireText(data.code, 'o código do cupom', 40).toUpperCase(); if (!/^[A-Z0-9_-]{3,40}$/.test(code)) fail('Use de 3 a 40 letras, números, hífen ou sublinhado no cupom.'); if (state.coupons.some(c => c.id !== data.id && c.code === code)) fail('Este código de cupom já existe.'); if (!['percent', 'fixed'].includes(data.type)) fail('Tipo de cupom inválido.'); const old = state.coupons.find(c => c.id === data.id); const coupon = { id: old?.id || crypto.randomUUID(), code, type: data.type, value: integer(data.value, 'Desconto', 1, data.type === 'percent' ? 100 : 100000000), minimum: integer(data.minimum || 0, 'Compra mínima'), expires: data.expires ? validDate(data.expires) : '', limit: integer(data.limit || 0, 'Limite de uso', 0, 100000), active: !!data.active }; if (old) state.coupons[state.coupons.findIndex(c => c.id === old.id)] = coupon; else state.coupons.unshift(coupon); description = `Salvou o cupom ${code}`; break; }
     case 'expenses.save': { const expense = { id: data.id && state.expenses.some(e => e.id === data.id) ? data.id : crypto.randomUUID(), description: requireText(data.description, 'a descrição da despesa', 160), category: requireText(data.category, 'a categoria da despesa', 60), amount: integer(data.amount, 'Despesa', 1), date: validDate(data.date) }; const index = state.expenses.findIndex(e => e.id === expense.id); if (index < 0) state.expenses.unshift(expense); else state.expenses[index] = expense; description = `Salvou a despesa ${expense.description}`; break; }
     case 'expenses.delete': { state.expenses = state.expenses.filter(e => e.id !== data.id); description = 'Removeu uma despesa'; break; }
@@ -112,11 +116,17 @@ export function applyCommand(previous, command, options = {}) {
 }
 export function demoState() {
   let state = emptyState(); state.products = seedProducts();
-  for (let i = 0; i < 12; i++) { const date = new Date(); date.setDate(date.getDate() - (i % 9)); date.setHours(10 + (i % 8), 20); const product = state.products[i % state.products.length]; state = applyCommand(state, { id: crypto.randomUUID(), type: 'orders.create', data: { items: [{ productId: product.id, variantId: product.variants[(i + 1) % product.variants.length].id, qty: i % 3 === 0 ? 2 : 1 }], customer: { name: `Cliente demonstração ${String(i + 1).padStart(2, '0')}`, phone: '', email: '', address: 'Endereço fictício' }, paid: i < 9, method: i % 3 ? 'pix' : 'card', channel: 'Demonstração' } }, { demo: true, now: date, actor: 'Dados de exemplo' }); const order = state.orders[0]; if (i < 3) order.status = 'delivered'; else if (i < 6) order.status = 'preparing'; }
+  for (let i = 0; i < 12; i++) { const date = new Date(); date.setDate(date.getDate() - (i % 9)); date.setHours(10 + (i % 8), 20); const product = state.products[i % state.products.length]; state = applyCommand(state, { id: crypto.randomUUID(), type: 'orders.create', data: { items: [{ productId: product.id, variantId: product.variants[(i + 1) % product.variants.length].id, qty: i % 3 === 0 ? 2 : 1 }], customer: { name: `Cliente demonstração ${String(i + 1).padStart(2, '0')}`, phone: '', email: '', address: 'Endereço fictício' }, paid: i < 9, expectedTotal: product.price * (i % 3 === 0 ? 2 : 1), method: i % 3 ? 'pix' : 'card', channel: 'Demonstração' } }, { demo: true, now: date, actor: 'Dados de exemplo' }); const order = state.orders[0]; if (i < 3) order.status = 'delivered'; else if (i < 6) order.status = 'preparing'; }
   state.coupons = [{ id: crypto.randomUUID(), code: 'GRIFF10', type: 'percent', value: 10, minimum: 10000, limit: 50, active: true, expires: '' }];
   state.expenses = [{ id: crypto.randomUUID(), description: 'Embalagens — exemplo', category: 'Embalagens', amount: 8500, date: today() }];
   return state;
 }
-export function report(state, days = 30, now = new Date()) { const from = new Date(now); from.setDate(from.getDate() - days + 1); from.setHours(0, 0, 0, 0); const until = new Date(now); until.setHours(23, 59, 59, 999); const within = date => { const d = new Date(date); return d >= from && d <= until; }; const paid = state.orders.filter(o => o.payment === 'paid' && within(o.paidAt || o.createdAt)); const revenue = paid.reduce((n, o) => n + o.total, 0); const cost = paid.reduce((n, o) => n + o.cost, 0); const shipping = paid.reduce((n, o) => n + o.shipping, 0); const expenses = state.expenses.filter(e => within(`${e.date}T12:00:00Z`)).reduce((n, e) => n + e.amount, 0); const low = state.products.filter(p => p.status !== 'archived').flatMap(p => p.variants.filter(v => v.stock <= state.settings.lowStock).map(v => ({ ...v, product: p }))); return { paid, revenue, cost, expenses, shipping, profit: revenue - shipping - cost - expenses, average: paid.length ? Math.round(revenue / paid.length) : 0, low, pending: state.orders.filter(o => !['delivered', 'canceled', 'returned'].includes(o.status)), totalStock: state.products.reduce((n, p) => n + p.variants.reduce((sum, v) => sum + v.stock, 0), 0) }; }
-export function csv(rows) { return '\ufeff' + rows.map(row => row.map(value => { let cell = String(value ?? ''); if (/^[=+@\-\t\r]/.test(cell)) cell = `'${cell}`; return `"${cell.replaceAll('"', '""')}"`; }).join(';')).join('\r\n'); }
+export function report(state, days = 30, now = new Date(), month = '') {
+  const totals = financialReport(state, days, now, month);
+  const low = state.products.filter(p => p.status !== 'archived').flatMap(p => p.variants.filter(v => v.stock <= state.settings.lowStock).map(v => ({ ...v, product: p })));
+  const pending = state.orders.filter(order => !['delivered', 'canceled', 'returned'].includes(order.status));
+  const totalStock = state.products.reduce((sum, product) => sum + product.variants.reduce((n, variant) => n + variant.stock, 0), 0);
+  return { ...totals, low, pending, totalStock };
+}
+export function csv(rows) { return '\ufeff' + rows.map(row => row.map(value => { let cell = String(value ?? ''); if (typeof value !== 'number' && /^[=+@\-\t\r]/.test(cell)) cell = `'${cell}`; return `"${cell.replaceAll('"', '""')}"`; }).join(';')).join('\r\n'); }
 export const productImage = product => product?.images?.[0] || (product?.image ? `images/${product.image}.jpg` : 'images/griff-original.jpg');
