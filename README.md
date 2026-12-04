@@ -30,7 +30,11 @@ A autenticação de senha é feita pelo Supabase Auth. A Edge Function verifica 
 | `estoque` | Consulta de saldos e movimentações, com ajustes por variante. |
 | `gerencia` | Gestão completa, incluindo pedidos manuais, custos, financeiro, estornos, mídia e exportações. |
 
-Na vitrine, todos os perfis recebem o catálogo público. No painel, leitura e gravação devolvem dados específicos do perfil. Para alterar o acesso de uma pessoa, atualize o papel dela na tabela da equipe. Para revogar o acesso, remova o registro.
+Na vitrine, todos os perfis recebem o catálogo público. No painel, leitura e gravação devolvem dados específicos do perfil.
+
+Em **Configurações → Equipe**, entre como gerência, informe o e-mail individual da pessoa, escolha **Caixa**, **Estoque** ou **Gerência** e clique em **Cadastrar na equipe**. Quem já tem uma conta confirmada usa o mesmo login e senha. Para uma conta nova ou pendente, a Griff solicita um convite por e-mail para a pessoa definir a própria senha. Se o provedor de e-mail falhar, o painel informa que o acesso foi cadastrado e permite tentar o envio novamente.
+
+A lista mostra o perfil e a situação de cada conta. Use **Alterar perfil** ou **Revogar acesso** na linha da pessoa e confirme. A API confere o perfil em cada requisição. A revogação preserva o histórico de vendas e a identidade de login. Para alterar o acesso da própria conta, outra pessoa com gerência precisa fazer a alteração. Na demonstração, os cadastros ficam no navegador e o envio de convite é simulado.
 
 O parâmetro `?demo=1` abre uma demonstração isolada, com dados fictícios no IndexedDB do navegador. Ela não modifica o banco real. Não cadastre dados pessoais reais na demonstração.
 
@@ -58,18 +62,18 @@ A primeira tarefa gera `docs/`, publicada pelo GitHub Pages a partir de `main` e
 
 O projeto em uso está identificado em `public/runtime.js`. A chave `sb_publishable_…` é uma chave pública de conexão; ela não dá acesso aos registros administrativos. Nunca coloque senha do banco, chave secreta, token de usuário ou chave de serviço no frontend ou no GitHub.
 
-Em uma instalação existente, aplique a migração pendente `20261203121247_griff_staff_roles.sql`, publique a função `griff-admin` e depois o frontend de `docs/`. A migração conserva os e-mails já autorizados como gerência. Atribua os papéis da equipe depois de confirmar a publicação. Versões anteriores da função reconhecem somente gerência pela visão de compatibilidade.
+Em uma instalação existente, aplique as migrações pendentes de `supabase/migrations/`, publique a função `griff-admin` e depois o frontend de `docs/`. A migração de gestão da equipe mantém as autorizações existentes. A função SQL de gestão só pode ser chamada pelo serviço e confere a identidade e o acesso de gerência antes de administrar a lista.
 
 Para uma nova instalação, siga a sequência abaixo.
 
 1. Aplique os arquivos de `supabase/migrations/` na ordem indicada pelos nomes.
 2. Aplique `supabase/seed.sql` somente para iniciar o catálogo ilustrativo. O comando não sobrescreve uma loja já existente.
-3. Para incluir alguém na equipe, cadastre o e-mail e o perfil no SQL Editor. Use o papel correspondente à função da pessoa. Se ela ainda não tiver uma conta em **Authentication → Users**, envie um convite pelo painel do Supabase. Quem já tem conta pode usar o primeiro acesso ou recuperar a senha diretamente na Griff.
+3. Para uma loja nova, crie a primeira conta em **Authentication → Users**, confirme o e-mail e vincule esse mesmo e-mail à gerência no SQL Editor. Os demais acessos são cadastrados em **Configurações → Equipe**.
 
 ```sql
 insert into public.griff_staff_access(email, role)
-values ('caixa@exemplo.com', 'caixa')
-on conflict (email) do update set role = excluded.role;
+values ('gerencia@exemplo.com', 'gerencia')
+on conflict (email) do nothing;
 ```
 
 4. Publique a função `griff-admin` com o arquivo gerado por `npm run build:function`. Ela usa as variáveis de servidor `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`, fornecidas pelo ambiente do Supabase. O handler valida cada sessão com `auth.getUser()` e consulta a tabela privada de perfis.
@@ -147,7 +151,7 @@ A ideia inicial veio do projeto [MERN-Stack-eCommerce-App, de ahmedsemih](https:
 
 ### Backup e restauração isolada
 
-Na gerência, abra **Configurações → Backup e exportação → Baixar backup completo**. Guarde o ZIP fora da hospedagem pública. Ele inclui o estado operacional da loja e os binários das imagens do catálogo, da biblioteca e dos banners, com verificação SHA-256. O botão **Verificar um backup** lê o arquivo localmente e informa os totais encontrados. O backup é manual. As contas de autenticação e a lista de permissões do Supabase são administradas no projeto.
+Na gerência, abra **Configurações → Backup e exportação → Baixar backup completo**. Guarde o ZIP fora da hospedagem pública. Ele inclui o estado operacional da loja e os binários das imagens do catálogo, da biblioteca e dos banners, com verificação SHA-256. O botão **Verificar um backup** lê o arquivo localmente e informa os totais encontrados. O backup é manual. As identidades e as permissões da equipe permanecem no Supabase e podem ser administradas no painel da loja em **Configurações → Equipe**. O ZIP operacional não inclui contas, credenciais ou permissões.
 
 Para restaurar e conferir em outro computador com Node.js 22 ou superior, use o código desta versão e uma pasta privada cujo destino ainda não exista:
 

@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { storefrontCategories } from './catalog.js';
 import {getCheckoutPhone} from './settings.js';
 import {normalizeWhatsAppPhone} from './checkout.js';
+import {demoTeamAccess} from './demoTeam.js';
 
 import RecoveryStore from './RecoveryStore.jsx';
 import { invalidPasswordLink, staffAuthError, staffPasswordReturn } from './staffAuth.js';
@@ -15,6 +16,7 @@ function database() { return new Promise((resolve, reject) => { const request = 
 async function localRead() { const db = await database(); try { return await new Promise((resolve, reject) => { const tx = db.transaction('data'); const request = tx.objectStore('data').get('state'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }); } finally { db.close(); } }
 async function localCommand(command, expected) { const db = await database(); try { return await new Promise((resolve, reject) => { const tx = db.transaction('data', 'readwrite'); const table = tx.objectStore('data'); const request = table.get('state'); let result; request.onsuccess = () => { try { const current = request.result || { version: 0, state: demoState() }; if (replayWhatsAppConversion(current.state,command) || current.state.appliedCommands.includes(command.id)) { result = current; return; } if (current.version !== expected) throw new Error('Os dados foram alterados em outra aba. Atualize o painel e tente novamente.'); const next = command.type === 'whatsapp.request' ? acceptWhatsAppRequest(current.state,command.data,'demo',orderQuote).state : applyCommand(current.state, command, { demo: true, actor: 'Administrador · demonstração' }); if (next === current.state) { result = current; return; } result = { version: current.version + 1, state: next }; table.put(result, 'state'); } catch (error) { tx.abort(); reject(error); } }; tx.oncomplete = () => resolve(result); tx.onerror = () => reject(new Error('Não foi possível salvar. O armazenamento do navegador pode estar cheio. Exporte os dados e remova imagens muito grandes.')); tx.onabort = () => reject(new Error('A operação foi cancelada; nenhum dado foi alterado.')); }); } finally { db.close(); } }
 async function api(path, options = {}) { const response = await fetch(`api/${path}`, { credentials: 'same-origin', ...options }); const result = await response.json().catch(() => ({ error: 'Resposta inválida do servidor.' })); if (!response.ok) throw new Error(result.error || 'Não foi possível concluir a operação.'); return result; }
+const localTeamAccess = demoTeamAccess(database);
 function DemoStoreProvider({ children }) {
   const [snapshot, setSnapshot] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [user, setUser] = useState(null); const reference = useRef(null); const lock = useRef(false);
   async function refresh() { setError(''); try { let result; if (serverMode) { const session = await api('session'); setUser(session.user); result = await api('state'); } else { result = await localRead(); if (!result) { const initial = { version: 0, state: demoState() }; const db = await database(); await new Promise((resolve, reject) => { const tx = db.transaction('data', 'readwrite'); tx.objectStore('data').add(initial, 'state'); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); db.close(); result = await localRead(); } } reference.current = result; setSnapshot(result); } catch (e) { setError(e.message); } }
@@ -32,7 +34,7 @@ function DemoStoreProvider({ children }) {
     if (!latest?.state) throw new Error('Não foi possível conferir o WhatsApp da loja. Tente novamente.');
     return normalizeWhatsAppPhone(getCheckoutPhone(latest.state.settings,runtime.checkoutWhatsApp));
   }
-  return <StoreContext.Provider value={{ state: snapshot?.state, version: snapshot?.version, loading: !snapshot && !error, error, busy, user, demo: !serverMode, run, upload, refresh, submitWhatsApp, currentWhatsAppRecipient }}>{children}</StoreContext.Provider>;
+  return <StoreContext.Provider value={{ state: snapshot?.state, version: snapshot?.version, loading: !snapshot && !error, error, busy, user, demo: !serverMode, run, upload, refresh, submitWhatsApp, currentWhatsAppRecipient, ...(!serverMode && localTeamAccess) }}>{children}</StoreContext.Provider>;
 }
 export function useStore() { return useContext(StoreContext); }
 
@@ -216,6 +218,19 @@ function CloudStoreProvider({ session, hasPasswordLink, closePasswordLink, child
     const {error} = await supabase.auth.signInWithPassword({email:email.trim(),password});
     if (error) throw new Error(staffAuthError(error,'signIn'));
   }
+  async function staffRequest(change) {
+    if (!user || user.role !== 'gerencia' || hasPasswordLink) throw new Error('Entre com uma conta de gerência para administrar a equipe.');
+    const {data,error:sessionError}=await supabase.auth.getSession();
+    if (sessionError || data.session?.user.id!==user.id) throw new Error('Sua sessão mudou. Entre novamente.');
+    const options=change ? {
+      method:'POST',headers:{'Content-Type':'application/json','X-Griff-Admin':'1'},body:JSON.stringify(change)
+    } : {cache:'no-store'};
+    try { return await cloudAPI('staff',data.session.access_token,options); }
+    catch (error) {
+      if (error.status===401 || error.status===403) await refresh();
+      throw error;
+    }
+  }
   async function requestPassword(email) {
     const redirectTo = location.origin + location.pathname + '?admin=1';
     const {error} = await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo});
@@ -263,6 +278,9 @@ function CloudStoreProvider({ session, hasPasswordLink, closePasswordLink, child
   async function signOut(){const {error}=await supabase.auth.signOut();if(error)throw new Error(error.message);clearAccess();location.hash='/admin';}
   return <StoreContext.Provider value={{state:snapshot?.state,version:snapshot?.version,loading,error,authError,busy,user,demo:false,
     run,upload,refresh,signIn,signOut,requestPassword,setPassword,cancelPasswordSetup,
+    ...(user?.role==='gerencia' && !hasPasswordLink && {
+      listTeam:()=>staffRequest(),manageTeam:change=>staffRequest(change),teamActorEmail:user.email
+    }),
     passwordSetup:hasPasswordLink && passwordReady,passwordLinkError:hasPasswordLink ? passwordLinkError : ''}}>{children}</StoreContext.Provider>;
 }
 export function StoreProvider({admin, children}) {

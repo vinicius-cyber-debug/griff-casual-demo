@@ -3,6 +3,7 @@ import { publicCatalog } from '../../../src/catalog.js';
 import { allowedTabs, canRun, projectSnapshot } from '../../../src/access.js';
 
 import { receiveWhatsAppRequest } from './requests.js';
+import { manageStaff } from './staff.js';
 import { replayWhatsAppConversion } from '../../../src/whatsapp-requests.js';
 
 const origins = new Set(['https://vinicius-cyber-debug.github.io', 'http://127.0.0.1:5173', 'http://localhost:5173']);
@@ -138,13 +139,14 @@ export async function handleRequest(request, createAdminClient, projectUrl, limi
     const url = new URL(request.url);
     const route = url.pathname.split('/').filter(Boolean).pop();
     if (route === 'health' && request.method === 'GET') {
-      return respond({ok:true, version:'2.4.0', features:['pos.checkout','commerce','public-marketing','whatsapp-requests','staff-roles','cash-shifts','store-settings']});
+      return respond({ok:true, version:'2.5.0', features:['pos.checkout','commerce','public-marketing','whatsapp-requests','staff-roles','cash-shifts','store-settings','staff-management']});
     }
     if (route === 'catalog' && request.method === 'GET') return respond(publicCatalog((await snapshot(db)).state));
     if (route === 'whatsapp-requests' && request.method === 'POST') return await receiveWhatsAppRequest(request,db,snapshot,limiterSecret,respond);
     const auth = await authorized(request,db);
     if (auth.error) return respond({error:auth.error},auth.status);
     const {user} = auth;
+    if (route === 'staff') return await manageStaff(request,db,user,respond);
     if (route === 'session' && request.method === 'GET') return respond({user});
     if (route === 'state' && request.method === 'GET') {
       return respond(projectSnapshot(await snapshot(db), user, url.searchParams.get('posReference')));

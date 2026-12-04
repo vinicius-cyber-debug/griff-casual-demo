@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {useStore} from './store.jsx';
 import BackupPanel from './BackupPanel.jsx';
+import TeamSettings from './TeamSettings.jsx';
 import {getCheckoutPhone, getInstagramSetting, normalizeCheckoutSetting, normalizeInstagramProfile} from './settings.js';
 import './settings-page.css';
 
@@ -9,6 +10,7 @@ const sections = {
   canais: {label:'Canais de venda',title:'Canais da vitrine',description:'Escolha como os clientes entram em contato com a loja.',fields:['checkoutWhatsApp','instagram']},
   estoque: {label:'Estoque',title:'Alerta de estoque',description:'Defina quando uma variação deve entrar na lista de reposição.',fields:['lowStock']},
   conta: {label:'Minha conta',title:'Minha conta'},
+  equipe: {label:'Equipe',title:'Equipe'},
   backup: {label:'Backup e exportação',title:'Backup e exportação'}
 };
 
@@ -84,6 +86,7 @@ export function useSettingsDraft() {
 export default function SettingsPage({inventoryRows,onExport,draft}) {
   const store = useStore();
   const {state,recovery} = store;
+  const canManageTeam = !recovery && (store.user?.role === 'gerencia' || store.demo);
   const section = useSyncExternalStore(listen,sectionFromUrl);
   const meta = sections[section];
   const {edits,setEdits} = draft;
@@ -145,7 +148,7 @@ export default function SettingsPage({inventoryRows,onExport,draft}) {
 
   return <div className="gcfg">
     <header className="gcfg-heading"><h1>Configurações</h1></header>
-    <nav className="gcfg-nav" aria-label="Seções das configurações">{Object.entries(sections).map(([id,s])=>
+    <nav className="gcfg-nav" aria-label="Seções das configurações">{Object.entries(sections).filter(([id])=>id!=='equipe' || canManageTeam).map(([id,s])=>
       <a key={id} href={'#/admin/settings/'+id} aria-current={section===id?'page':undefined}>
         {s.label}{changedKeys(id).length>0 && <span className="gcfg-dot" aria-label="Alterações pendentes"> •</span>}
       </a>)}</nav>
@@ -188,6 +191,10 @@ export default function SettingsPage({inventoryRows,onExport,draft}) {
       </form>
     </section>}
     {section==='conta' && <AccountSettings store={store}/>}
+    {section==='equipe' && (canManageTeam ? <TeamSettings store={store}/> :
+      <section className="gcfg-panel"><h2>Equipe</h2><p className="gcfg-desc">{recovery
+        ? 'As permissões da equipe ficam no painel da loja. A cópia restaurada contém os dados da operação.'
+        : 'Entre com uma conta de gerência para administrar a equipe.'}</p></section>)}
     {section==='backup' && <div className="gcfg-backup-stack">
       <BackupPanel state={state} version={store.version}/>
       <section className="gcfg-panel"><h2>Exportação em JSON</h2><p className="gcfg-desc">Baixe os registros da loja para análise em outras ferramentas. As fotos ficam no backup completo.</p>

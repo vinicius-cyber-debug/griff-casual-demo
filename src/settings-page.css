@@ -54,5 +54,5 @@
 }
 @media(max-width:480px){
  .gcfg-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
- .gcfg-nav a:last-child{grid-column:1/-1}
+ .gcfg-nav a:last-child:nth-child(odd){grid-column:1/-1}
 }
